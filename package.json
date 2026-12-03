@@ -1,6 +1,6 @@
 {
   "name": "@local/session-manager",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "description": "Browse every workspace's sessions, move them to a trash area, restore them, or delete them permanently.",
