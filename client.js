@@ -24,6 +24,8 @@ window.__ModuleLoader__.load({
         'action.delete': '删除',
         'action.deleteCount': '删除 ({count})',
         'action.detail': '详情',
+        'action.revealWorkspace': '打开工作区文件夹',
+        'action.revealSession': '打开会话文件所在文件夹',
         'action.archive': '归档',
         'action.unarchive': '激活',
         'action.close': '关闭',
@@ -80,6 +82,7 @@ window.__ModuleLoader__.load({
         'error.noWorkspace': '没有可用的工作区。',
         'error.targetExists': '原会话目录已存在，无法还原。',
         'error.fallback': '操作失败：{message}',
+        'error.reveal': '无法打开文件夹：{message}',
         'table.caption': '按工作区分组的会话列表',
         'table.trashCaption': '按原工作区分组的回收站会话列表',
         'aria.refresh': '刷新列表',
@@ -109,6 +112,8 @@ window.__ModuleLoader__.load({
         'action.delete': 'Delete',
         'action.deleteCount': 'Delete ({count})',
         'action.detail': 'Info',
+        'action.revealWorkspace': 'Open workspace folder',
+        'action.revealSession': 'Show session file location',
         'action.archive': 'Archive',
         'action.unarchive': 'Activate',
         'action.close': 'Close',
@@ -165,6 +170,7 @@ window.__ModuleLoader__.load({
         'error.noWorkspace': 'No workspace is available.',
         'error.targetExists': 'The original session directory already exists.',
         'error.fallback': 'Operation failed: {message}',
+        'error.reveal': 'Could not open the folder: {message}',
         'table.caption': 'Sessions grouped by workspace',
         'table.trashCaption': 'Trashed sessions grouped by original workspace',
         'aria.refresh': 'Refresh list',
@@ -570,6 +576,7 @@ window.__ModuleLoader__.load({
 }
 .sm-state svg { opacity: 0.7; }
 .sm-spinner { width: 16px; height: 16px; border: 2px solid var(--dsw-alias-border-l2); border-top-color: var(--dsw-alias-brand-primary); border-radius: 999px; animation: sm-spin 800ms linear infinite; }
+.sm-spinner--sm { width: 12px; height: 12px; border-width: 1.5px; }
 @keyframes sm-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .sm-spinner { animation: none; } .sm-group-chevron { transition: none; } }
 .sm-modal-backdrop {
@@ -642,12 +649,35 @@ window.__ModuleLoader__.load({
 }
 .sm-detail-workspace { font-weight: 500; }
 .sm-detail-path {
+  flex: 1 1 auto;
+  min-width: 0;
   margin-top: 2px;
   color: var(--dsw-alias-label-secondary);
   font-family: var(--ds-font-family-code, ui-monospace, SFMono-Regular, Menlo, monospace);
   font-size: 11.5px;
   overflow-wrap: anywhere;
 }
+.sm-detail-path-row { display: flex; align-items: flex-start; gap: 6px; min-width: 0; }
+.sm-detail-path-text { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.sm-icon-btn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  margin-top: 1px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+}
+.sm-icon-btn:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
+.sm-icon-btn:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }
+.sm-icon-btn:disabled { opacity: 0.45; cursor: default; }
+.sm-detail-error { margin: 12px 4px 0; color: var(--sm-danger-text); font-size: 12px; line-height: 18px; overflow-wrap: anywhere; }
 .sm-modal-footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
 .sm-modal-footer .sm-btn { min-width: 64px; }
 @media (hover: hover) {
@@ -686,6 +716,17 @@ window.__ModuleLoader__.load({
     function backIcon() {
       return h('svg', { viewBox: '0 0 16 16', width: 13, height: 13, 'aria-hidden': true, focusable: 'false' },
         h('path', { d: 'M10.8 3.3 5.9 8l4.9 4.7', fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round' }))
+    }
+
+    function folderIcon() {
+      return h('svg', { viewBox: '0 0 16 16', width: 14, height: 14, 'aria-hidden': true, focusable: 'false' },
+        h('path', {
+          d: 'M2 5.2a1.4 1.4 0 0 1 1.4-1.4h2.5l1.2 1.4h5.5A1.4 1.4 0 0 1 14 6.6v4.6a1.4 1.4 0 0 1-1.4 1.4H3.4A1.4 1.4 0 0 1 2 11.2V5.2Z',
+          fill: 'none',
+          stroke: 'currentColor',
+          strokeWidth: 1.3,
+          strokeLinejoin: 'round',
+        }))
     }
 
     function emptyIcon() {
@@ -843,6 +884,9 @@ window.__ModuleLoader__.load({
       const [purgeText, setPurgeText] = React.useState('')
       const [purgeTargets, setPurgeTargets] = React.useState([])
       const [detail, setDetail] = React.useState(null)
+      const [detailError, setDetailError] = React.useState(null)
+      const [revealing, setRevealing] = React.useState(null)
+      const [canReveal, setCanReveal] = React.useState(true)
       const [titleQuery, setTitleQuery] = React.useState('')
       const [statusFilter, setStatusFilter] = React.useState(null)
 
@@ -905,6 +949,18 @@ window.__ModuleLoader__.load({
           // Storage may be unavailable; collapse state still works in memory.
         }
       }, [collapsedGroups])
+
+      React.useEffect(() => {
+        let cancelled = false
+        const remote = ctx.remote?.session
+        if (remote === undefined || typeof remote.canOpenWorkspacePath !== 'function') return undefined
+        void remote.canOpenWorkspacePath().then((result) => {
+          if (!cancelled) setCanReveal(result?.ok === true && result.value === true)
+        }).catch(() => {
+          if (!cancelled) setCanReveal(false)
+        })
+        return () => { cancelled = true }
+      }, [ctx.remote])
 
       async function refreshSidebarWorkspace(workspaceId) {
         if (!workspaceId) return
@@ -1064,10 +1120,49 @@ window.__ModuleLoader__.load({
           session,
           workspace: { title: group.title || '', path: group.path || '' },
         })
+        setDetailError(null)
+        setRevealing(null)
       }
 
       function closeDetail() {
         setDetail(null)
+        setDetailError(null)
+        setRevealing(null)
+      }
+
+      async function revealPath(path, action, label) {
+        if (!path || !canReveal) return
+        setRevealing(`${action}:${path}`)
+        setDetailError(null)
+        try {
+          const request = action === 'reveal' ? { path, action: 'reveal' } : { path }
+          const result = await ctx.remote.session.openWorkspacePath(request)
+          if (result?.ok !== true) {
+            const failure = result?.error
+            const failureError = new Error(failure?.message || label)
+            if (failure?.code !== undefined) failureError.code = failure.code
+            throw failureError
+          }
+        } catch (failure) {
+          setDetailError(t('error.reveal', { message: failure instanceof Error ? failure.message : String(failure) }))
+        } finally {
+          setRevealing(null)
+        }
+      }
+
+      function revealButton(label, path, action) {
+        if (!path || !canReveal) return null
+        const busy = revealing === `${action}:${path}`
+        return h('button', {
+          type: 'button',
+          className: 'sm-icon-btn',
+          title: label,
+          'aria-label': label,
+          disabled: busy,
+          onClick: () => { void revealPath(path, action, label) },
+        }, busy
+          ? h('span', { className: 'sm-spinner sm-spinner--sm', 'aria-hidden': true })
+          : folderIcon())
       }
 
       function detailRow(key, label, value, options = {}) {
@@ -1332,6 +1427,10 @@ window.__ModuleLoader__.load({
               h('th', { className: 'sm-actions-head' }, t('column.actions')))),
             h('tbody', null, rows))
 
+      const detailSessionPath = detail === null
+        ? ''
+        : detail.kind === 'trash' ? detail.session.originalPath : detail.session.path
+
       return h('div', { className: 'sm-page' },
         h('style', null, CSS),
         h('header', { className: 'sm-header' },
@@ -1491,7 +1590,9 @@ window.__ModuleLoader__.load({
             detailRow('workspace', t('detail.workspace'),
               h(React.Fragment, null,
                 h('div', { className: 'sm-detail-workspace' }, detail.workspace.title || t('workspace.unknown')),
-                h('div', { className: 'sm-detail-path', title: detail.workspace.path || '' }, displayPath(detail.workspace.path) || t('workspace.noPath')))),
+                h('div', { className: 'sm-detail-path-row' },
+                  h('span', { className: 'sm-detail-path', title: detail.workspace.path || '' }, displayPath(detail.workspace.path) || t('workspace.noPath')),
+                  revealButton(t('action.revealWorkspace'), detail.workspace.path, 'open')))),
             detailRow('id', t('column.id'), detail.session.id, { mono: true }),
             detailRow('title', t('column.title'), detail.session.title || t('untitled')),
             detailRow('status', t('column.status'),
@@ -1504,9 +1605,11 @@ window.__ModuleLoader__.load({
               : null,
             detailRow('size', t('column.size'), formatBytes(detail.session.sizeBytes)),
             detailRow('path', t(detail.kind === 'trash' ? 'column.originalPath' : 'column.path'),
-              detail.kind === 'trash'
-                ? (displayPath(detail.session.originalPath) || '—')
-                : (displayPath(detail.session.path) || '—'),
+              h('div', { className: 'sm-detail-path-row' },
+                h('span', { className: 'sm-detail-path-text', title: detailSessionPath || '' }, displayPath(detailSessionPath) || '—'),
+                detail.kind === 'trash'
+                  ? null
+                  : revealButton(t('action.revealSession'), detailSessionPath, 'reveal')),
               { mono: true }),
             detailRow('workspaceDetail', t('column.workspaceDetail'),
               Array.isArray(detail.session.workspaceEntries) && detail.session.workspaceEntries.length > 0
@@ -1516,6 +1619,7 @@ window.__ModuleLoader__.load({
                     key: `${entry}:${index}`,
                   }, entry)))
                 : '—')),
+          detailError !== null ? h('p', { className: 'sm-detail-error', role: 'alert' }, detailError) : null,
           h('div', { className: 'sm-modal-footer' },
             h('button', {
               type: 'button',
@@ -1528,7 +1632,7 @@ window.__ModuleLoader__.load({
     const ManagerContext = React.createContext(null)
 
     return {
-      inject: ['slots', 'locale', 'sessions', 'workspaces'],
+      inject: ['slots', 'locale', 'sessions', 'workspaces', 'remote', 'remote.session'],
       apply(ctx) {
         const t = ctx.locale.bind(NS)
         for (const [localeId, dict] of Object.entries(DICTS)) {
