@@ -24,6 +24,8 @@ window.__ModuleLoader__.load({
         'action.delete': '删除',
         'action.deleteCount': '删除 ({count})',
         'action.detail': '详情',
+        'action.revealWorkspace': '打开工作区文件夹',
+        'action.revealSession': '打开会话文件所在文件夹',
         'action.archive': '归档',
         'action.unarchive': '激活',
         'action.close': '关闭',
@@ -80,6 +82,7 @@ window.__ModuleLoader__.load({
         'error.noWorkspace': '没有可用的工作区。',
         'error.targetExists': '原会话目录已存在，无法还原。',
         'error.fallback': '操作失败：{message}',
+        'error.reveal': '无法打开文件夹：{message}',
         'table.caption': '按工作区分组的会话列表',
         'table.trashCaption': '按原工作区分组的回收站会话列表',
         'aria.refresh': '刷新列表',
@@ -109,6 +112,8 @@ window.__ModuleLoader__.load({
         'action.delete': 'Delete',
         'action.deleteCount': 'Delete ({count})',
         'action.detail': 'Info',
+        'action.revealWorkspace': 'Open workspace folder',
+        'action.revealSession': 'Show session file location',
         'action.archive': 'Archive',
         'action.unarchive': 'Activate',
         'action.close': 'Close',
@@ -165,6 +170,7 @@ window.__ModuleLoader__.load({
         'error.noWorkspace': 'No workspace is available.',
         'error.targetExists': 'The original session directory already exists.',
         'error.fallback': 'Operation failed: {message}',
+        'error.reveal': 'Could not open the folder: {message}',
         'table.caption': 'Sessions grouped by workspace',
         'table.trashCaption': 'Trashed sessions grouped by original workspace',
         'aria.refresh': 'Refresh list',
@@ -198,6 +204,10 @@ window.__ModuleLoader__.load({
 
     const CSS = `
 .sm-page {
+  --sm-accent: var(--dsw-alias-brand-primary-new-colorprimary-new-color, var(--dsw-alias-state-business-primary));
+  --sm-business-text: color-mix(in srgb, var(--dsw-alias-state-business-primary) 60%, var(--dsw-alias-label-primary));
+  --sm-success-text: color-mix(in srgb, var(--dsw-alias-state-success-primary) 60%, var(--dsw-alias-label-primary));
+  --sm-danger-text: color-mix(in srgb, var(--dsw-alias-state-error-primary) 60%, var(--dsw-alias-label-primary));
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
@@ -249,7 +259,7 @@ window.__ModuleLoader__.load({
   background: color-mix(in srgb, var(--dsw-alias-brand-primary) 8%, transparent);
   color: var(--dsw-alias-brand-primary);
 }
-.sm-btn--danger { color: var(--dsw-alias-state-error-primary); border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 30%, transparent); }
+.sm-btn--danger { color: var(--sm-danger-text); border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 30%, transparent); }
 .sm-badge {
   display: inline-flex;
   align-items: center;
@@ -358,7 +368,7 @@ window.__ModuleLoader__.load({
 }
 .sm-filter-label { color: var(--dsw-alias-label-tertiary); }
 .sm-filter-option { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
-.sm-radio { width: 14px; height: 14px; margin: 0; accent-color: var(--dsw-alias-brand-primary); cursor: pointer; }
+.sm-radio { width: 14px; height: 14px; margin: 0; accent-color: var(--sm-accent); cursor: pointer; }
 .sm-table-toolbar {
   display: flex;
   flex: none;
@@ -380,28 +390,31 @@ window.__ModuleLoader__.load({
   overscroll-behavior: contain;
   border: 0.5px solid var(--dsw-alias-border-l1);
   border-radius: 10px;
-  background: var(--dsw-alias-bg-layer-1);
+  background: var(--dsw-alias-bg-base);
   --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2, var(--dsw-alias-border-l2));
   --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2, var(--dsw-alias-border-l3));
 }
 .sm-table {
   flex: none;
   width: 100%;
-  min-width: 1280px;
+  min-width: 1040px;
   border-collapse: separate;
   border-spacing: 0;
   table-layout: fixed;
-  --sm-row-line-height: 20px;
-  --sm-row-height: calc(3 * var(--sm-row-line-height));
+  --sm-row-line-height: 18px;
+  --sm-row-height: 44px;
 }
 .sm-table caption { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-.sm-select-cell { padding-inline: 12px; }
+.sm-table td.sm-select-cell {
+  padding-inline: 8px;
+  text-align: center;
+}
 .sm-checkbox {
   width: 15px;
   height: 15px;
   margin: 0;
   vertical-align: middle;
-  accent-color: var(--dsw-alias-brand-primary);
+  accent-color: var(--sm-accent);
   cursor: pointer;
 }
 .sm-checkbox:disabled { opacity: 0.5; cursor: default; }
@@ -410,39 +423,46 @@ window.__ModuleLoader__.load({
   top: 0;
   z-index: 3;
   box-sizing: border-box;
-  padding: 9px 12px;
+  height: 36px;
+  padding: 8px 12px;
   border-bottom: 0.5px solid var(--dsw-alias-border-l1);
   background: var(--dsw-alias-bg-layer-2);
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 11px;
   font-weight: 500;
-  text-align: center;
+  letter-spacing: 0.02em;
+  text-align: left;
   white-space: nowrap;
 }
+.sm-table th:first-child {
+  padding-inline: 6px;
+  text-align: center;
+}
+.sm-table th.sm-actions-head { text-align: center; }
 .sm-table td {
   box-sizing: border-box;
-  padding: 9px 12px;
+  padding: 0 12px;
   border-bottom: 0.5px solid var(--dsw-alias-border-l1);
   vertical-align: middle;
   text-align: left;
   line-height: var(--sm-row-line-height);
 }
 .sm-table tbody tr:last-child td { border-bottom: 0; }
+.sm-row { background: var(--dsw-alias-bg-base); }
 .sm-row td {
   height: var(--sm-row-height);
   max-height: var(--sm-row-height);
   overflow: hidden;
+  background: inherit;
 }
 .sm-group td {
-  height: var(--sm-row-height);
-  max-height: var(--sm-row-height);
-  overflow: hidden;
-  padding: 10px 12px;
+  padding: 8px 12px;
   border-bottom: 0;
-  border-top: 0.5px solid color-mix(in srgb, var(--dsw-alias-brand-primary) 28%, transparent);
-  background: color-mix(in srgb, var(--dsw-alias-brand-primary) 16%, var(--dsw-alias-bg-layer-2));
-  box-shadow: inset 3px 0 0 var(--dsw-alias-brand-primary);
+  border-top: 0.5px solid color-mix(in srgb, var(--sm-accent) 16%, transparent);
+  background: color-mix(in srgb, var(--sm-accent) 6%, var(--dsw-alias-bg-base));
+  box-shadow: inset 2px 0 0 var(--sm-accent);
 }
+.sm-group:first-child td { border-top: 0; }
 .sm-group + .sm-row td { border-top: 0; }
 .sm-group-toggle {
   display: flex;
@@ -468,7 +488,7 @@ window.__ModuleLoader__.load({
 }
 .sm-group-chevron--collapsed { transform: rotate(-90deg); }
 .sm-group-text { min-width: 0; flex: 1; }
-.sm-group-name { color: var(--dsw-alias-label-primary); font-size: 14px; font-weight: 600; line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sm-group-name { color: var(--dsw-alias-label-primary); font-size: 13px; font-weight: 600; line-height: 19px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sm-group-path {
   margin-top: 1px;
   color: var(--dsw-alias-label-secondary);
@@ -479,21 +499,21 @@ window.__ModuleLoader__.load({
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.sm-row td { background: var(--dsw-alias-bg-layer-1); }
 .sm-cell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sm-mono { font-family: var(--ds-font-family-code, ui-monospace, SFMono-Regular, Menlo, monospace); font-size: 11.5px; }
 .sm-path { color: var(--dsw-alias-label-secondary); }
 .sm-nowrap { white-space: nowrap; color: var(--dsw-alias-label-secondary); }
-.sm-time { white-space: nowrap; color: var(--dsw-alias-label-secondary); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.sm-time { white-space: nowrap; color: var(--dsw-alias-label-secondary); font-size: 11px; font-variant-numeric: tabular-nums; }
 .sm-detail-lines { display: flex; flex-direction: column; gap: 2px; }
 .sm-detail-line { white-space: pre-wrap; overflow-wrap: anywhere; }
 .sm-size { color: var(--dsw-alias-label-secondary); font-size: 11.5px; font-variant-numeric: tabular-nums; }
-.sm-title-text { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+.sm-title-text { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; color: var(--dsw-alias-label-primary); font-weight: 500; }
 .sm-table th.sm-actions-head {
   right: 0;
   z-index: 4;
+  box-shadow: -1px 0 0 var(--dsw-alias-border-l2);
 }
-.sm-actions {
+.sm-table td.sm-actions {
   position: sticky;
   right: 0;
   z-index: 2;
@@ -501,14 +521,25 @@ window.__ModuleLoader__.load({
   flex-wrap: nowrap;
   align-items: center;
   justify-content: center;
+  padding-inline: 4px;
   text-align: center;
-  gap: 2px;
+  gap: 1px;
   overflow: visible;
-  background: var(--dsw-alias-bg-layer-1);
-  box-shadow: -0.5px 0 0 var(--dsw-alias-border-l1);
+  box-shadow: -1px 0 0 var(--dsw-alias-border-l2);
 }
-.sm-table th.sm-actions-head { box-shadow: -0.5px 0 0 var(--dsw-alias-border-l1); }
-.sm-actions .sm-btn { height: 24px; padding: 0 4px; gap: 0; font-size: 11px; }
+.sm-actions .sm-btn {
+  height: 26px;
+  padding: 0 4px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11px;
+  font-weight: 500;
+}
+.sm-actions .sm-btn--detail { color: var(--dsw-alias-label-primary); }
+.sm-actions .sm-btn--primary { color: var(--sm-business-text); }
+.sm-actions .sm-btn--success { color: var(--sm-success-text); }
+.sm-actions .sm-btn--danger { color: var(--sm-danger-text); }
 .sm-status {
   display: inline-flex;
   align-items: center;
@@ -521,13 +552,13 @@ window.__ModuleLoader__.load({
 }
 .sm-status--active {
   background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 12%, transparent);
-  color: var(--dsw-alias-state-success-primary);
+  color: var(--sm-success-text);
 }
 .sm-status--archived {
   box-sizing: border-box;
   border: 0.5px solid var(--dsw-alias-border-l1);
-  background: var(--dsw-alias-bg-layer-2);
-  color: var(--dsw-alias-label-tertiary);
+  background: var(--dsw-alias-bg-module-platform);
+  color: var(--dsw-alias-label-secondary);
 }
 .sm-state {
   display: flex;
@@ -545,6 +576,7 @@ window.__ModuleLoader__.load({
 }
 .sm-state svg { opacity: 0.7; }
 .sm-spinner { width: 16px; height: 16px; border: 2px solid var(--dsw-alias-border-l2); border-top-color: var(--dsw-alias-brand-primary); border-radius: 999px; animation: sm-spin 800ms linear infinite; }
+.sm-spinner--sm { width: 12px; height: 12px; border-width: 1.5px; }
 @keyframes sm-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .sm-spinner { animation: none; } .sm-group-chevron { transition: none; } }
 .sm-modal-backdrop {
@@ -617,38 +649,51 @@ window.__ModuleLoader__.load({
 }
 .sm-detail-workspace { font-weight: 500; }
 .sm-detail-path {
+  flex: 1 1 auto;
+  min-width: 0;
   margin-top: 2px;
   color: var(--dsw-alias-label-secondary);
   font-family: var(--ds-font-family-code, ui-monospace, SFMono-Regular, Menlo, monospace);
   font-size: 11.5px;
   overflow-wrap: anywhere;
 }
+.sm-detail-path-row { display: flex; align-items: flex-start; gap: 6px; min-width: 0; }
+.sm-detail-path-text { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.sm-icon-btn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  margin-top: 1px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+}
+.sm-icon-btn:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
+.sm-icon-btn:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }
+.sm-icon-btn:disabled { opacity: 0.45; cursor: default; }
+.sm-detail-error { margin: 12px 4px 0; color: var(--sm-danger-text); font-size: 12px; line-height: 18px; overflow-wrap: anywhere; }
 .sm-modal-footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
 .sm-modal-footer .sm-btn { min-width: 64px; }
 @media (hover: hover) {
-
-  .sm-row:hover td { background: color-mix(in srgb, var(--dsw-alias-label-primary) 4%, var(--dsw-alias-bg-layer-1)); }
+  .sm-row:hover { background: var(--dsw-alias-interactive-bg-hover-solid); }
+  .sm-group:hover td { background: color-mix(in srgb, var(--sm-accent) 10%, var(--dsw-alias-bg-base)); }
   .sm-btn:hover:not(:disabled) { background: var(--dsw-alias-bg-layer-3); color: var(--dsw-alias-label-primary); }
   .sm-btn--primary:hover:not(:disabled) { background: color-mix(in srgb, var(--dsw-alias-brand-primary) 14%, transparent); color: var(--dsw-alias-brand-primary); }
-  .sm-btn--danger:hover:not(:disabled) { background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 9%, transparent); color: var(--dsw-alias-state-error-primary); }
+  .sm-btn--danger:hover:not(:disabled) { background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 9%, transparent); color: var(--sm-danger-text); }
+  .sm-actions .sm-btn:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
+  .sm-actions .sm-btn--primary:hover:not(:disabled) { background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 10%, transparent); color: var(--sm-business-text); }
+  .sm-actions .sm-btn--success:hover:not(:disabled) { background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 10%, transparent); color: var(--sm-success-text); }
+  .sm-actions .sm-btn--danger:hover:not(:disabled) { background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 9%, transparent); color: var(--sm-danger-text); }
 }
-.sm-row--selected td,
-.sm-row--selected:hover td {
-  background: color-mix(in srgb, var(--dsw-alias-label-primary) 8%, var(--dsw-alias-bg-layer-1));
-}
-.sm-table th.sm-actions-head {
-  background: color-mix(in srgb, var(--dsw-alias-brand-primary) 14%, var(--dsw-alias-bg-layer-2));
-}
-.sm-row td.sm-actions {
-  background: color-mix(in srgb, var(--dsw-alias-brand-primary) 10%, var(--dsw-alias-bg-layer-1));
-}
-.sm-row:hover td.sm-actions {
-  background: color-mix(in srgb, var(--dsw-alias-brand-primary) 13%, var(--dsw-alias-bg-layer-1));
-}
-.sm-btn--success,
-.sm-btn--success:hover:not(:disabled) {
-  color: var(--dsw-alias-state-success-primary);
-  border-color: var(--dsw-alias-state-success-primary);
+.sm-row--selected,
+.sm-row--selected:hover {
+  background: color-mix(in srgb, var(--sm-accent) 9%, var(--dsw-alias-bg-base));
 }
 @media (max-width: 700px) {
   .sm-page { padding-top: calc(20px + var(--dsh-frame-top-clearance, 0px)); padding-inline: 20px; }
@@ -671,6 +716,17 @@ window.__ModuleLoader__.load({
     function backIcon() {
       return h('svg', { viewBox: '0 0 16 16', width: 13, height: 13, 'aria-hidden': true, focusable: 'false' },
         h('path', { d: 'M10.8 3.3 5.9 8l4.9 4.7', fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round' }))
+    }
+
+    function folderIcon() {
+      return h('svg', { viewBox: '0 0 16 16', width: 14, height: 14, 'aria-hidden': true, focusable: 'false' },
+        h('path', {
+          d: 'M2 5.2a1.4 1.4 0 0 1 1.4-1.4h2.5l1.2 1.4h5.5A1.4 1.4 0 0 1 14 6.6v4.6a1.4 1.4 0 0 1-1.4 1.4H3.4A1.4 1.4 0 0 1 2 11.2V5.2Z',
+          fill: 'none',
+          stroke: 'currentColor',
+          strokeWidth: 1.3,
+          strokeLinejoin: 'round',
+        }))
     }
 
     function emptyIcon() {
@@ -761,6 +817,18 @@ window.__ModuleLoader__.load({
       return `${value.toFixed(1)} ${unit}`
     }
 
+    function shortenPath(value, home) {
+      if (typeof value !== 'string' || value === '') return ''
+      if (typeof home !== 'string' || home === '') return value
+      const prefix = home.replace(/[\\/]+$/u, '')
+      if (prefix === '' || prefix === '/') return value
+      if (value === prefix) return '~'
+      for (const separator of ['/', '\\']) {
+        if (value.startsWith(`${prefix}${separator}`)) return `~${value.slice(prefix.length)}`
+      }
+      return value
+    }
+
     function fetchJson(path, options) {
       return fetch(path, {
         cache: 'no-store',
@@ -794,6 +862,7 @@ window.__ModuleLoader__.load({
       const [view, setView] = React.useState('sessions')
       const [sessionData, setSessionData] = React.useState({ groups: [], total: 0 })
       const [trashData, setTrashData] = React.useState({ groups: [], total: 0 })
+      const [homeDir, setHomeDir] = React.useState('')
       const [loading, setLoading] = React.useState(true)
       const [busyId, setBusyId] = React.useState(null)
       const [busyAction, setBusyAction] = React.useState(null)
@@ -815,6 +884,9 @@ window.__ModuleLoader__.load({
       const [purgeText, setPurgeText] = React.useState('')
       const [purgeTargets, setPurgeTargets] = React.useState([])
       const [detail, setDetail] = React.useState(null)
+      const [detailError, setDetailError] = React.useState(null)
+      const [revealing, setRevealing] = React.useState(null)
+      const [canReveal, setCanReveal] = React.useState(true)
       const [titleQuery, setTitleQuery] = React.useState('')
       const [statusFilter, setStatusFilter] = React.useState(null)
 
@@ -836,6 +908,7 @@ window.__ModuleLoader__.load({
           ])
           setSessionData({ groups: Array.isArray(sessions.groups) ? sessions.groups : [], total: Number(sessions.total) || 0 })
           setTrashData({ groups: Array.isArray(trash.groups) ? trash.groups : [], total: Number(trash.total) || 0 })
+          setHomeDir(typeof sessions.home === 'string' ? sessions.home : (typeof trash.home === 'string' ? trash.home : ''))
         } catch (failure) {
           setError(describeError(failure))
         } finally {
@@ -876,6 +949,18 @@ window.__ModuleLoader__.load({
           // Storage may be unavailable; collapse state still works in memory.
         }
       }, [collapsedGroups])
+
+      React.useEffect(() => {
+        let cancelled = false
+        const remote = ctx.remote?.session
+        if (remote === undefined || typeof remote.canOpenWorkspacePath !== 'function') return undefined
+        void remote.canOpenWorkspacePath().then((result) => {
+          if (!cancelled) setCanReveal(result?.ok === true && result.value === true)
+        }).catch(() => {
+          if (!cancelled) setCanReveal(false)
+        })
+        return () => { cancelled = true }
+      }, [ctx.remote])
 
       async function refreshSidebarWorkspace(workspaceId) {
         if (!workspaceId) return
@@ -1035,16 +1120,59 @@ window.__ModuleLoader__.load({
           session,
           workspace: { title: group.title || '', path: group.path || '' },
         })
+        setDetailError(null)
+        setRevealing(null)
       }
 
       function closeDetail() {
         setDetail(null)
+        setDetailError(null)
+        setRevealing(null)
+      }
+
+      async function revealPath(path, action, label) {
+        if (!path || !canReveal) return
+        setRevealing(`${action}:${path}`)
+        setDetailError(null)
+        try {
+          const request = action === 'reveal' ? { path, action: 'reveal' } : { path }
+          const result = await ctx.remote.session.openWorkspacePath(request)
+          if (result?.ok !== true) {
+            const failure = result?.error
+            const failureError = new Error(failure?.message || label)
+            if (failure?.code !== undefined) failureError.code = failure.code
+            throw failureError
+          }
+        } catch (failure) {
+          setDetailError(t('error.reveal', { message: failure instanceof Error ? failure.message : String(failure) }))
+        } finally {
+          setRevealing(null)
+        }
+      }
+
+      function revealButton(label, path, action) {
+        if (!path || !canReveal) return null
+        const busy = revealing === `${action}:${path}`
+        return h('button', {
+          type: 'button',
+          className: 'sm-icon-btn',
+          title: label,
+          'aria-label': label,
+          disabled: busy,
+          onClick: () => { void revealPath(path, action, label) },
+        }, busy
+          ? h('span', { className: 'sm-spinner sm-spinner--sm', 'aria-hidden': true })
+          : folderIcon())
       }
 
       function detailRow(key, label, value, options = {}) {
         return h('div', { className: 'sm-detail-row', key },
           h('div', { className: 'sm-detail-label' }, label),
           h('div', { className: `sm-detail-value${options.mono ? ' sm-detail-value--mono' : ''}` }, value))
+      }
+
+      function displayPath(value) {
+        return shortenPath(value, homeDir)
       }
 
       function switchView(next) {
@@ -1121,7 +1249,7 @@ window.__ModuleLoader__.load({
             }, groupChevronIcon()),
             h('span', { className: 'sm-group-text' },
               h('div', { className: 'sm-group-name', title: group.title || '' }, group.title || t('workspace.unknown')),
-              h('div', { className: 'sm-group-path', title: group.path || '' }, group.path || t('workspace.noPath'))))))
+              h('div', { className: 'sm-group-path', title: group.path || '' }, displayPath(group.path) || t('workspace.noPath'))))))
       }
 
       function sessionRow(session, group) {
@@ -1153,18 +1281,18 @@ window.__ModuleLoader__.load({
             }, session.archived ? t('status.archived') : t('status.active'))),
           h('td', { className: 'sm-cell sm-time' }, formatTime(session.createdAt)),
           h('td', { className: 'sm-cell sm-size' }, formatBytes(session.sizeBytes)),
-          h('td', { className: 'sm-cell sm-mono sm-path', title: session.path || '' }, session.path || '—'),
+          h('td', { className: 'sm-cell sm-mono sm-path', title: session.path || '' }, displayPath(session.path) || '—'),
           h('td', { className: 'sm-cell sm-actions' },
             h('button', {
               type: 'button',
-              className: 'sm-btn',
+              className: 'sm-btn sm-btn--detail',
               disabled,
               title: t('action.detail'),
               onClick: () => { openDetail(group, session) },
             }, t('action.detail')),
             h('button', {
               type: 'button',
-              className: `sm-btn${session.archived ? ' sm-btn--success' : ''}`,
+              className: `sm-btn${session.archived ? ' sm-btn--success' : ' sm-btn--primary'}`,
               disabled,
               title: session.archived ? t('action.unarchive') : t('action.archive'),
               'aria-label': session.archived ? t('action.unarchive') : t('action.archive'),
@@ -1215,16 +1343,16 @@ window.__ModuleLoader__.load({
           h('td', { className: 'sm-cell sm-time' }, formatTime(session.createdAt)),
           h('td', { className: 'sm-cell sm-time' }, formatTime(session.deletedAt)),
           h('td', { className: 'sm-cell sm-size' }, formatBytes(session.sizeBytes)),
-          h('td', { className: 'sm-cell sm-mono sm-path', title: session.originalPath || '' }, session.originalPath || '—'),
+          h('td', { className: 'sm-cell sm-mono sm-path', title: session.originalPath || '' }, displayPath(session.originalPath) || '—'),
           h('td', { className: 'sm-cell sm-actions' },
             confirming ? null : h('button', {
               type: 'button',
-              className: 'sm-btn',
+              className: 'sm-btn sm-btn--detail',
               disabled,
               title: t('action.detail'),
               onClick: () => { openDetail(group, session) },
             }, t('action.detail')),
-            h('button', {
+            confirming ? null : h('button', {
               type: 'button',
               className: 'sm-btn sm-btn--primary',
               disabled,
@@ -1281,13 +1409,13 @@ window.__ModuleLoader__.load({
             h('caption', null, t(view === 'trash' ? 'table.trashCaption' : 'table.caption')),
             h('colgroup', null,
               h('col', { style: { width: '5%' } }),
-              h('col', { style: { width: view === 'trash' ? '21%' : '30%' } }),
-              h('col', { style: { width: view === 'trash' ? '8%' : '9%' } }),
-              h('col', { style: { width: view === 'trash' ? '12%' : '13%' } }),
-              view === 'trash' ? h('col', { style: { width: '12%' } }) : null,
+              h('col', { style: { width: view === 'trash' ? '20%' : '26%' } }),
+              h('col', { style: { width: '8%' } }),
+              h('col', { style: { width: '14%' } }),
+              view === 'trash' ? h('col', { style: { width: '14%' } }) : null,
               h('col', { style: { width: view === 'trash' ? '7%' : '8%' } }),
-              h('col', { style: { width: '25%' } }),
-              h('col', { style: { width: '10%' } })),
+              h('col', { style: { width: view === 'trash' ? '20%' : '27%' } }),
+              h('col', { style: { width: '12%' } })),
             h('thead', null, h('tr', null,
               h('th', null, t('column.select')),
               h('th', null, t('column.title')),
@@ -1298,6 +1426,10 @@ window.__ModuleLoader__.load({
               h('th', null, t(view === 'trash' ? 'column.originalPath' : 'column.path')),
               h('th', { className: 'sm-actions-head' }, t('column.actions')))),
             h('tbody', null, rows))
+
+      const detailSessionPath = detail === null
+        ? ''
+        : detail.kind === 'trash' ? detail.session.originalPath : detail.session.path
 
       return h('div', { className: 'sm-page' },
         h('style', null, CSS),
@@ -1458,7 +1590,9 @@ window.__ModuleLoader__.load({
             detailRow('workspace', t('detail.workspace'),
               h(React.Fragment, null,
                 h('div', { className: 'sm-detail-workspace' }, detail.workspace.title || t('workspace.unknown')),
-                h('div', { className: 'sm-detail-path' }, detail.workspace.path || t('workspace.noPath')))),
+                h('div', { className: 'sm-detail-path-row' },
+                  h('span', { className: 'sm-detail-path', title: detail.workspace.path || '' }, displayPath(detail.workspace.path) || t('workspace.noPath')),
+                  revealButton(t('action.revealWorkspace'), detail.workspace.path, 'open')))),
             detailRow('id', t('column.id'), detail.session.id, { mono: true }),
             detailRow('title', t('column.title'), detail.session.title || t('untitled')),
             detailRow('status', t('column.status'),
@@ -1471,9 +1605,11 @@ window.__ModuleLoader__.load({
               : null,
             detailRow('size', t('column.size'), formatBytes(detail.session.sizeBytes)),
             detailRow('path', t(detail.kind === 'trash' ? 'column.originalPath' : 'column.path'),
-              detail.kind === 'trash'
-                ? (detail.session.originalPath || '—')
-                : (detail.session.path || '—'),
+              h('div', { className: 'sm-detail-path-row' },
+                h('span', { className: 'sm-detail-path-text', title: detailSessionPath || '' }, displayPath(detailSessionPath) || '—'),
+                detail.kind === 'trash'
+                  ? null
+                  : revealButton(t('action.revealSession'), detailSessionPath, 'reveal')),
               { mono: true }),
             detailRow('workspaceDetail', t('column.workspaceDetail'),
               Array.isArray(detail.session.workspaceEntries) && detail.session.workspaceEntries.length > 0
@@ -1483,6 +1619,7 @@ window.__ModuleLoader__.load({
                     key: `${entry}:${index}`,
                   }, entry)))
                 : '—')),
+          detailError !== null ? h('p', { className: 'sm-detail-error', role: 'alert' }, detailError) : null,
           h('div', { className: 'sm-modal-footer' },
             h('button', {
               type: 'button',
@@ -1495,7 +1632,7 @@ window.__ModuleLoader__.load({
     const ManagerContext = React.createContext(null)
 
     return {
-      inject: ['slots', 'locale', 'sessions', 'workspaces'],
+      inject: ['slots', 'locale', 'sessions', 'workspaces', 'remote', 'remote.session'],
       apply(ctx) {
         const t = ctx.locale.bind(NS)
         for (const [localeId, dict] of Object.entries(DICTS)) {
