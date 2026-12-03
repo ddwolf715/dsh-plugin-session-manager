@@ -335,7 +335,7 @@ async function workspaceEntriesFor(ctx, sessionId, workspacePath) {
 /**
  * List every persisted Session that a Workspace accounts for.
  * @param {import('@deepseek-ai/cordis').Context} ctx - Host context.
- * @returns {Promise<{groups: unknown[], total: number}>} table payload.
+ * @returns {Promise<{groups: unknown[], total: number, home: string}>} table payload.
  */
 async function listSessions(ctx) {
   const workspaces = ctx.workspaceRegistry.list()
@@ -367,6 +367,7 @@ async function listSessions(ctx) {
   })))
   return {
     total: collected.length,
+    home: homedir(),
     groups: groups.map(({ workspace, rows }) => ({
       workspaceId: String(workspace.id),
       title: workspace.title || workspace.path,
@@ -411,7 +412,7 @@ async function readTitles(ctx, ids) {
  * List every trash entry grouped by its recorded Workspace.
  * @param {import('@deepseek-ai/cordis').Context} ctx - Host context.
  * @param {string} trashRoot - absolute trash directory.
- * @returns {Promise<{groups: unknown[], total: number}>} trash payload.
+ * @returns {Promise<{groups: unknown[], total: number, home: string}>} trash payload.
  */
 async function listTrash(ctx, trashRoot) {
   await ensureTrashRoot(trashRoot)
@@ -470,7 +471,7 @@ async function listTrash(ctx, trashRoot) {
   for (const group of ordered) {
     group.sessions.sort((left, right) => String(right.deletedAt).localeCompare(String(left.deletedAt)))
   }
-  return { total, groups: ordered }
+  return { total, home: homedir(), groups: ordered }
 }
 
 /**

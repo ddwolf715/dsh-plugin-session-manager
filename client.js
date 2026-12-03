@@ -198,6 +198,10 @@ window.__ModuleLoader__.load({
 
     const CSS = `
 .sm-page {
+  --sm-accent: var(--dsw-alias-brand-primary-new-colorprimary-new-color, var(--dsw-alias-state-business-primary));
+  --sm-business-text: color-mix(in srgb, var(--dsw-alias-state-business-primary) 60%, var(--dsw-alias-label-primary));
+  --sm-success-text: color-mix(in srgb, var(--dsw-alias-state-success-primary) 60%, var(--dsw-alias-label-primary));
+  --sm-danger-text: color-mix(in srgb, var(--dsw-alias-state-error-primary) 60%, var(--dsw-alias-label-primary));
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
@@ -249,7 +253,7 @@ window.__ModuleLoader__.load({
   background: color-mix(in srgb, var(--dsw-alias-brand-primary) 8%, transparent);
   color: var(--dsw-alias-brand-primary);
 }
-.sm-btn--danger { color: var(--dsw-alias-state-error-primary); border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 30%, transparent); }
+.sm-btn--danger { color: var(--sm-danger-text); border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 30%, transparent); }
 .sm-badge {
   display: inline-flex;
   align-items: center;
@@ -358,7 +362,7 @@ window.__ModuleLoader__.load({
 }
 .sm-filter-label { color: var(--dsw-alias-label-tertiary); }
 .sm-filter-option { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
-.sm-radio { width: 14px; height: 14px; margin: 0; accent-color: var(--dsw-alias-brand-primary); cursor: pointer; }
+.sm-radio { width: 14px; height: 14px; margin: 0; accent-color: var(--sm-accent); cursor: pointer; }
 .sm-table-toolbar {
   display: flex;
   flex: none;
@@ -380,28 +384,31 @@ window.__ModuleLoader__.load({
   overscroll-behavior: contain;
   border: 0.5px solid var(--dsw-alias-border-l1);
   border-radius: 10px;
-  background: var(--dsw-alias-bg-layer-1);
+  background: var(--dsw-alias-bg-base);
   --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2, var(--dsw-alias-border-l2));
   --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2, var(--dsw-alias-border-l3));
 }
 .sm-table {
   flex: none;
   width: 100%;
-  min-width: 1280px;
+  min-width: 1040px;
   border-collapse: separate;
   border-spacing: 0;
   table-layout: fixed;
-  --sm-row-line-height: 20px;
-  --sm-row-height: calc(3 * var(--sm-row-line-height));
+  --sm-row-line-height: 18px;
+  --sm-row-height: 44px;
 }
 .sm-table caption { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-.sm-select-cell { padding-inline: 12px; }
+.sm-table td.sm-select-cell {
+  padding-inline: 8px;
+  text-align: center;
+}
 .sm-checkbox {
   width: 15px;
   height: 15px;
   margin: 0;
   vertical-align: middle;
-  accent-color: var(--dsw-alias-brand-primary);
+  accent-color: var(--sm-accent);
   cursor: pointer;
 }
 .sm-checkbox:disabled { opacity: 0.5; cursor: default; }
@@ -410,39 +417,46 @@ window.__ModuleLoader__.load({
   top: 0;
   z-index: 3;
   box-sizing: border-box;
-  padding: 9px 12px;
+  height: 36px;
+  padding: 8px 12px;
   border-bottom: 0.5px solid var(--dsw-alias-border-l1);
   background: var(--dsw-alias-bg-layer-2);
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: 11px;
   font-weight: 500;
-  text-align: center;
+  letter-spacing: 0.02em;
+  text-align: left;
   white-space: nowrap;
 }
+.sm-table th:first-child {
+  padding-inline: 6px;
+  text-align: center;
+}
+.sm-table th.sm-actions-head { text-align: center; }
 .sm-table td {
   box-sizing: border-box;
-  padding: 9px 12px;
+  padding: 0 12px;
   border-bottom: 0.5px solid var(--dsw-alias-border-l1);
   vertical-align: middle;
   text-align: left;
   line-height: var(--sm-row-line-height);
 }
 .sm-table tbody tr:last-child td { border-bottom: 0; }
+.sm-row { background: var(--dsw-alias-bg-base); }
 .sm-row td {
   height: var(--sm-row-height);
   max-height: var(--sm-row-height);
   overflow: hidden;
+  background: inherit;
 }
 .sm-group td {
-  height: var(--sm-row-height);
-  max-height: var(--sm-row-height);
-  overflow: hidden;
-  padding: 10px 12px;
+  padding: 8px 12px;
   border-bottom: 0;
-  border-top: 0.5px solid color-mix(in srgb, var(--dsw-alias-brand-primary) 28%, transparent);
-  background: color-mix(in srgb, var(--dsw-alias-brand-primary) 16%, var(--dsw-alias-bg-layer-2));
-  box-shadow: inset 3px 0 0 var(--dsw-alias-brand-primary);
+  border-top: 0.5px solid color-mix(in srgb, var(--sm-accent) 16%, transparent);
+  background: color-mix(in srgb, var(--sm-accent) 6%, var(--dsw-alias-bg-base));
+  box-shadow: inset 2px 0 0 var(--sm-accent);
 }
+.sm-group:first-child td { border-top: 0; }
 .sm-group + .sm-row td { border-top: 0; }
 .sm-group-toggle {
   display: flex;
@@ -468,7 +482,7 @@ window.__ModuleLoader__.load({
 }
 .sm-group-chevron--collapsed { transform: rotate(-90deg); }
 .sm-group-text { min-width: 0; flex: 1; }
-.sm-group-name { color: var(--dsw-alias-label-primary); font-size: 14px; font-weight: 600; line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sm-group-name { color: var(--dsw-alias-label-primary); font-size: 13px; font-weight: 600; line-height: 19px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sm-group-path {
   margin-top: 1px;
   color: var(--dsw-alias-label-secondary);
@@ -479,21 +493,21 @@ window.__ModuleLoader__.load({
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.sm-row td { background: var(--dsw-alias-bg-layer-1); }
 .sm-cell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sm-mono { font-family: var(--ds-font-family-code, ui-monospace, SFMono-Regular, Menlo, monospace); font-size: 11.5px; }
 .sm-path { color: var(--dsw-alias-label-secondary); }
 .sm-nowrap { white-space: nowrap; color: var(--dsw-alias-label-secondary); }
-.sm-time { white-space: nowrap; color: var(--dsw-alias-label-secondary); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.sm-time { white-space: nowrap; color: var(--dsw-alias-label-secondary); font-size: 11px; font-variant-numeric: tabular-nums; }
 .sm-detail-lines { display: flex; flex-direction: column; gap: 2px; }
 .sm-detail-line { white-space: pre-wrap; overflow-wrap: anywhere; }
 .sm-size { color: var(--dsw-alias-label-secondary); font-size: 11.5px; font-variant-numeric: tabular-nums; }
-.sm-title-text { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+.sm-title-text { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; color: var(--dsw-alias-label-primary); font-weight: 500; }
 .sm-table th.sm-actions-head {
   right: 0;
   z-index: 4;
+  box-shadow: -1px 0 0 var(--dsw-alias-border-l2);
 }
-.sm-actions {
+.sm-table td.sm-actions {
   position: sticky;
   right: 0;
   z-index: 2;
@@ -501,14 +515,25 @@ window.__ModuleLoader__.load({
   flex-wrap: nowrap;
   align-items: center;
   justify-content: center;
+  padding-inline: 8px;
   text-align: center;
   gap: 2px;
   overflow: visible;
-  background: var(--dsw-alias-bg-layer-1);
-  box-shadow: -0.5px 0 0 var(--dsw-alias-border-l1);
+  box-shadow: -1px 0 0 var(--dsw-alias-border-l2);
 }
-.sm-table th.sm-actions-head { box-shadow: -0.5px 0 0 var(--dsw-alias-border-l1); }
-.sm-actions .sm-btn { height: 24px; padding: 0 4px; gap: 0; font-size: 11px; }
+.sm-actions .sm-btn {
+  height: 26px;
+  padding: 0 6px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11px;
+  font-weight: 500;
+}
+.sm-actions .sm-btn--detail { color: var(--dsw-alias-label-primary); }
+.sm-actions .sm-btn--primary { color: var(--sm-business-text); }
+.sm-actions .sm-btn--success { color: var(--sm-success-text); }
+.sm-actions .sm-btn--danger { color: var(--sm-danger-text); }
 .sm-status {
   display: inline-flex;
   align-items: center;
@@ -521,13 +546,13 @@ window.__ModuleLoader__.load({
 }
 .sm-status--active {
   background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 12%, transparent);
-  color: var(--dsw-alias-state-success-primary);
+  color: var(--sm-success-text);
 }
 .sm-status--archived {
   box-sizing: border-box;
   border: 0.5px solid var(--dsw-alias-border-l1);
-  background: var(--dsw-alias-bg-layer-2);
-  color: var(--dsw-alias-label-tertiary);
+  background: var(--dsw-alias-bg-module-platform);
+  color: var(--dsw-alias-label-secondary);
 }
 .sm-state {
   display: flex;
@@ -626,29 +651,19 @@ window.__ModuleLoader__.load({
 .sm-modal-footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
 .sm-modal-footer .sm-btn { min-width: 64px; }
 @media (hover: hover) {
-
-  .sm-row:hover td { background: color-mix(in srgb, var(--dsw-alias-label-primary) 4%, var(--dsw-alias-bg-layer-1)); }
+  .sm-row:hover { background: var(--dsw-alias-interactive-bg-hover-solid); }
+  .sm-group:hover td { background: color-mix(in srgb, var(--sm-accent) 10%, var(--dsw-alias-bg-base)); }
   .sm-btn:hover:not(:disabled) { background: var(--dsw-alias-bg-layer-3); color: var(--dsw-alias-label-primary); }
   .sm-btn--primary:hover:not(:disabled) { background: color-mix(in srgb, var(--dsw-alias-brand-primary) 14%, transparent); color: var(--dsw-alias-brand-primary); }
-  .sm-btn--danger:hover:not(:disabled) { background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 9%, transparent); color: var(--dsw-alias-state-error-primary); }
+  .sm-btn--danger:hover:not(:disabled) { background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 9%, transparent); color: var(--sm-danger-text); }
+  .sm-actions .sm-btn:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
+  .sm-actions .sm-btn--primary:hover:not(:disabled) { background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 10%, transparent); color: var(--sm-business-text); }
+  .sm-actions .sm-btn--success:hover:not(:disabled) { background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 10%, transparent); color: var(--sm-success-text); }
+  .sm-actions .sm-btn--danger:hover:not(:disabled) { background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 9%, transparent); color: var(--sm-danger-text); }
 }
-.sm-row--selected td,
-.sm-row--selected:hover td {
-  background: color-mix(in srgb, var(--dsw-alias-label-primary) 8%, var(--dsw-alias-bg-layer-1));
-}
-.sm-table th.sm-actions-head {
-  background: color-mix(in srgb, var(--dsw-alias-brand-primary) 14%, var(--dsw-alias-bg-layer-2));
-}
-.sm-row td.sm-actions {
-  background: color-mix(in srgb, var(--dsw-alias-brand-primary) 10%, var(--dsw-alias-bg-layer-1));
-}
-.sm-row:hover td.sm-actions {
-  background: color-mix(in srgb, var(--dsw-alias-brand-primary) 13%, var(--dsw-alias-bg-layer-1));
-}
-.sm-btn--success,
-.sm-btn--success:hover:not(:disabled) {
-  color: var(--dsw-alias-state-success-primary);
-  border-color: var(--dsw-alias-state-success-primary);
+.sm-row--selected,
+.sm-row--selected:hover {
+  background: color-mix(in srgb, var(--sm-accent) 9%, var(--dsw-alias-bg-base));
 }
 @media (max-width: 700px) {
   .sm-page { padding-top: calc(20px + var(--dsh-frame-top-clearance, 0px)); padding-inline: 20px; }
@@ -761,6 +776,18 @@ window.__ModuleLoader__.load({
       return `${value.toFixed(1)} ${unit}`
     }
 
+    function shortenPath(value, home) {
+      if (typeof value !== 'string' || value === '') return ''
+      if (typeof home !== 'string' || home === '') return value
+      const prefix = home.replace(/[\\/]+$/u, '')
+      if (prefix === '' || prefix === '/') return value
+      if (value === prefix) return '~'
+      for (const separator of ['/', '\\']) {
+        if (value.startsWith(`${prefix}${separator}`)) return `~${value.slice(prefix.length)}`
+      }
+      return value
+    }
+
     function fetchJson(path, options) {
       return fetch(path, {
         cache: 'no-store',
@@ -794,6 +821,7 @@ window.__ModuleLoader__.load({
       const [view, setView] = React.useState('sessions')
       const [sessionData, setSessionData] = React.useState({ groups: [], total: 0 })
       const [trashData, setTrashData] = React.useState({ groups: [], total: 0 })
+      const [homeDir, setHomeDir] = React.useState('')
       const [loading, setLoading] = React.useState(true)
       const [busyId, setBusyId] = React.useState(null)
       const [busyAction, setBusyAction] = React.useState(null)
@@ -836,6 +864,7 @@ window.__ModuleLoader__.load({
           ])
           setSessionData({ groups: Array.isArray(sessions.groups) ? sessions.groups : [], total: Number(sessions.total) || 0 })
           setTrashData({ groups: Array.isArray(trash.groups) ? trash.groups : [], total: Number(trash.total) || 0 })
+          setHomeDir(typeof sessions.home === 'string' ? sessions.home : (typeof trash.home === 'string' ? trash.home : ''))
         } catch (failure) {
           setError(describeError(failure))
         } finally {
@@ -1047,6 +1076,10 @@ window.__ModuleLoader__.load({
           h('div', { className: `sm-detail-value${options.mono ? ' sm-detail-value--mono' : ''}` }, value))
       }
 
+      function displayPath(value) {
+        return shortenPath(value, homeDir)
+      }
+
       function switchView(next) {
         setView(next)
         setError(null)
@@ -1121,7 +1154,7 @@ window.__ModuleLoader__.load({
             }, groupChevronIcon()),
             h('span', { className: 'sm-group-text' },
               h('div', { className: 'sm-group-name', title: group.title || '' }, group.title || t('workspace.unknown')),
-              h('div', { className: 'sm-group-path', title: group.path || '' }, group.path || t('workspace.noPath'))))))
+              h('div', { className: 'sm-group-path', title: group.path || '' }, displayPath(group.path) || t('workspace.noPath'))))))
       }
 
       function sessionRow(session, group) {
@@ -1153,18 +1186,18 @@ window.__ModuleLoader__.load({
             }, session.archived ? t('status.archived') : t('status.active'))),
           h('td', { className: 'sm-cell sm-time' }, formatTime(session.createdAt)),
           h('td', { className: 'sm-cell sm-size' }, formatBytes(session.sizeBytes)),
-          h('td', { className: 'sm-cell sm-mono sm-path', title: session.path || '' }, session.path || '—'),
+          h('td', { className: 'sm-cell sm-mono sm-path', title: session.path || '' }, displayPath(session.path) || '—'),
           h('td', { className: 'sm-cell sm-actions' },
             h('button', {
               type: 'button',
-              className: 'sm-btn',
+              className: 'sm-btn sm-btn--detail',
               disabled,
               title: t('action.detail'),
               onClick: () => { openDetail(group, session) },
             }, t('action.detail')),
             h('button', {
               type: 'button',
-              className: `sm-btn${session.archived ? ' sm-btn--success' : ''}`,
+              className: `sm-btn${session.archived ? ' sm-btn--success' : ' sm-btn--primary'}`,
               disabled,
               title: session.archived ? t('action.unarchive') : t('action.archive'),
               'aria-label': session.archived ? t('action.unarchive') : t('action.archive'),
@@ -1215,16 +1248,16 @@ window.__ModuleLoader__.load({
           h('td', { className: 'sm-cell sm-time' }, formatTime(session.createdAt)),
           h('td', { className: 'sm-cell sm-time' }, formatTime(session.deletedAt)),
           h('td', { className: 'sm-cell sm-size' }, formatBytes(session.sizeBytes)),
-          h('td', { className: 'sm-cell sm-mono sm-path', title: session.originalPath || '' }, session.originalPath || '—'),
+          h('td', { className: 'sm-cell sm-mono sm-path', title: session.originalPath || '' }, displayPath(session.originalPath) || '—'),
           h('td', { className: 'sm-cell sm-actions' },
             confirming ? null : h('button', {
               type: 'button',
-              className: 'sm-btn',
+              className: 'sm-btn sm-btn--detail',
               disabled,
               title: t('action.detail'),
               onClick: () => { openDetail(group, session) },
             }, t('action.detail')),
-            h('button', {
+            confirming ? null : h('button', {
               type: 'button',
               className: 'sm-btn sm-btn--primary',
               disabled,
@@ -1281,13 +1314,13 @@ window.__ModuleLoader__.load({
             h('caption', null, t(view === 'trash' ? 'table.trashCaption' : 'table.caption')),
             h('colgroup', null,
               h('col', { style: { width: '5%' } }),
-              h('col', { style: { width: view === 'trash' ? '21%' : '30%' } }),
-              h('col', { style: { width: view === 'trash' ? '8%' : '9%' } }),
-              h('col', { style: { width: view === 'trash' ? '12%' : '13%' } }),
-              view === 'trash' ? h('col', { style: { width: '12%' } }) : null,
+              h('col', { style: { width: view === 'trash' ? '19%' : '25%' } }),
+              h('col', { style: { width: '8%' } }),
+              h('col', { style: { width: '14%' } }),
+              view === 'trash' ? h('col', { style: { width: '14%' } }) : null,
               h('col', { style: { width: view === 'trash' ? '7%' : '8%' } }),
-              h('col', { style: { width: '25%' } }),
-              h('col', { style: { width: '10%' } })),
+              h('col', { style: { width: view === 'trash' ? '19%' : '26%' } }),
+              h('col', { style: { width: '14%' } })),
             h('thead', null, h('tr', null,
               h('th', null, t('column.select')),
               h('th', null, t('column.title')),
@@ -1458,7 +1491,7 @@ window.__ModuleLoader__.load({
             detailRow('workspace', t('detail.workspace'),
               h(React.Fragment, null,
                 h('div', { className: 'sm-detail-workspace' }, detail.workspace.title || t('workspace.unknown')),
-                h('div', { className: 'sm-detail-path' }, detail.workspace.path || t('workspace.noPath')))),
+                h('div', { className: 'sm-detail-path', title: detail.workspace.path || '' }, displayPath(detail.workspace.path) || t('workspace.noPath')))),
             detailRow('id', t('column.id'), detail.session.id, { mono: true }),
             detailRow('title', t('column.title'), detail.session.title || t('untitled')),
             detailRow('status', t('column.status'),
@@ -1472,8 +1505,8 @@ window.__ModuleLoader__.load({
             detailRow('size', t('column.size'), formatBytes(detail.session.sizeBytes)),
             detailRow('path', t(detail.kind === 'trash' ? 'column.originalPath' : 'column.path'),
               detail.kind === 'trash'
-                ? (detail.session.originalPath || '—')
-                : (detail.session.path || '—'),
+                ? (displayPath(detail.session.originalPath) || '—')
+                : (displayPath(detail.session.path) || '—'),
               { mono: true }),
             detailRow('workspaceDetail', t('column.workspaceDetail'),
               Array.isArray(detail.session.workspaceEntries) && detail.session.workspaceEntries.length > 0
