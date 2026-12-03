@@ -515,15 +515,15 @@ window.__ModuleLoader__.load({
   flex-wrap: nowrap;
   align-items: center;
   justify-content: center;
-  padding-inline: 8px;
+  padding-inline: 4px;
   text-align: center;
-  gap: 2px;
+  gap: 1px;
   overflow: visible;
   box-shadow: -1px 0 0 var(--dsw-alias-border-l2);
 }
 .sm-actions .sm-btn {
   height: 26px;
-  padding: 0 6px;
+  padding: 0 4px;
   border-color: transparent;
   background: transparent;
   color: var(--dsw-alias-label-secondary);
@@ -1314,13 +1314,13 @@ window.__ModuleLoader__.load({
             h('caption', null, t(view === 'trash' ? 'table.trashCaption' : 'table.caption')),
             h('colgroup', null,
               h('col', { style: { width: '5%' } }),
-              h('col', { style: { width: view === 'trash' ? '19%' : '25%' } }),
+              h('col', { style: { width: view === 'trash' ? '20%' : '26%' } }),
               h('col', { style: { width: '8%' } }),
               h('col', { style: { width: '14%' } }),
               view === 'trash' ? h('col', { style: { width: '14%' } }) : null,
               h('col', { style: { width: view === 'trash' ? '7%' : '8%' } }),
-              h('col', { style: { width: view === 'trash' ? '19%' : '26%' } }),
-              h('col', { style: { width: '14%' } })),
+              h('col', { style: { width: view === 'trash' ? '20%' : '27%' } }),
+              h('col', { style: { width: '12%' } })),
             h('thead', null, h('tr', null,
               h('th', null, t('column.select')),
               h('th', null, t('column.title')),
