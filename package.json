@@ -1,6 +1,6 @@
 {
   "name": "@local/session-manager",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "private": true,
   "type": "module",
   "description": "Browse every workspace's sessions, move them to a trash area, restore them, or delete them permanently.",
@@ -33,6 +33,7 @@
         "@deepseek-ai/dsh-client-ui-sidebar",
         "@deepseek-ai/dsh-api-gateway",
         "@deepseek-ai/dsh-api-remotes",
+        "@deepseek-ai/dsh-client-ui-context-menu",
         "@deepseek-ai/dsh-api-session-controller"
       ]
     }

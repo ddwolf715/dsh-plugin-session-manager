@@ -96,6 +96,8 @@ window.__ModuleLoader__.load({
         'notice.bulkDeleted': '已将会话移入回收站，共 {count} 个。',
         'notice.bulkRestored': '已还原 {count} 个会话。',
         'notice.bulkPurged': '已彻底删除 {count} 个会话。',
+        'menu.deleteSession': '删除会话',
+        'menu.deleteFailed': '无法删除会话。',
         'notice.archived': '会话已归档。',
         'notice.unarchived': '会话已取消归档。',
         'error.bulkPartial': '成功 {ok} 个，失败 {failed} 个：{message}',
@@ -184,6 +186,8 @@ window.__ModuleLoader__.load({
         'notice.bulkDeleted': 'Moved {count} sessions to the trash.',
         'notice.bulkRestored': 'Restored {count} sessions.',
         'notice.bulkPurged': 'Permanently deleted {count} sessions.',
+        'menu.deleteSession': 'Delete session',
+        'menu.deleteFailed': 'Could not delete the session.',
         'notice.archived': 'Session archived.',
         'notice.unarchived': 'Session unarchived.',
         'error.bulkPartial': '{ok} succeeded, {failed} failed: {message}',
@@ -917,6 +921,7 @@ window.__ModuleLoader__.load({
       }, [describeError])
 
       React.useEffect(() => { void load() }, [load])
+      React.useEffect(() => manager.onReload(() => { void load() }), [manager, load])
 
       React.useEffect(() => {
         if (notice === null) return undefined
@@ -1632,7 +1637,7 @@ window.__ModuleLoader__.load({
     const ManagerContext = React.createContext(null)
 
     return {
-      inject: ['slots', 'locale', 'sessions', 'workspaces', 'remote', 'remote.session'],
+      inject: ['slots', 'locale', 'sessions', 'workspaces', 'remote', 'remote.session', 'contextMenus'],
       apply(ctx) {
         const t = ctx.locale.bind(NS)
         for (const [localeId, dict] of Object.entries(DICTS)) {
@@ -1715,7 +1720,63 @@ window.__ModuleLoader__.load({
             saveHiddenIds()
           },
         }
-        const managerValue = { ctx, trashFilter }
+        const reloadListeners = new Set()
+        function requestReload() {
+          for (const listener of [...reloadListeners]) {
+            try {
+              listener()
+            } catch (failure) {
+              console.warn('[session-manager] panel reload failed:', failure)
+            }
+          }
+        }
+        async function refreshSidebarWorkspace(workspaceId) {
+          if (!workspaceId) return
+          try {
+            const snapshot = ctx.workspaces.list.getSnapshot()
+            const workspace = snapshot.items.find(item => String(item.workspaceId) === String(workspaceId))
+            if (workspace === undefined) return
+            // Re-apply the same title. The Host performs no write, but its unary
+            // reply re-installs this Workspace in the client model, so the left
+            // sidebar rebuilds that workspace group from fresh Host state.
+            await ctx.workspaces.rename(workspaceId, workspace.title)
+          } catch (failure) {
+            console.warn('[session-manager] sidebar workspace refresh failed:', failure)
+          }
+        }
+        async function refreshSessions() {
+          try {
+            await ctx.sessions.refresh()
+          } catch (failure) {
+            console.warn('[session-manager] session list refresh failed:', failure)
+          }
+        }
+        /**
+         * Move one Session's storage into the plugin trash, hide it from the
+         * client catalog, and refresh both the sidebar and an open panel.
+         * @param {string} sessionId - Session to trash.
+         * @returns {Promise<object>} the Host answer.
+         */
+        async function deleteSessionToTrash(sessionId) {
+          const result = await fetchJson('/session-manager/trash', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ sessionId }),
+          })
+          trashFilter.add(sessionId)
+          if (result.workspaceId) await refreshSidebarWorkspace(result.workspaceId)
+          await refreshSessions()
+          requestReload()
+          return result
+        }
+        const managerValue = {
+          ctx,
+          trashFilter,
+          onReload(listener) {
+            reloadListeners.add(listener)
+            return () => { reloadListeners.delete(listener) }
+          },
+        }
         ctx.effect(() => sessionsService.list.subscribe(scheduleHiddenSync), 'session-manager: hide trashed sessions')
         syncHiddenSessions()
         // Existing trash entries survive a reload; hydrate the filter once so
@@ -1731,6 +1792,42 @@ window.__ModuleLoader__.load({
         }).catch((failure) => {
           console.warn('[session-manager] could not hydrate trashed sessions:', failure)
         })
+
+        ctx.slots.inject('contextMenu.icon', () => ctx.slots.register({
+          name: 'contextMenu.icon',
+          key: 'session-manager.trash',
+        }, function SessionManagerTrashMenuIcon() {
+          return trashIcon()
+        }))
+
+        if (ctx.contextMenus !== undefined) {
+          ctx.effect(() => ctx.contextMenus.register({
+            id: 'session-manager.delete',
+            target: 'session',
+            order: 310,
+            observe: () => [ctx.locale],
+            resolve: target => [{
+              id: 'delete',
+              label: t('menu.deleteSession'),
+              icon: { key: 'session-manager.trash' },
+              danger: true,
+              failureLabel: t('menu.deleteFailed'),
+              run: async () => {
+                try {
+                  await deleteSessionToTrash(target.sessionId)
+                  ctx.contextMenus.notify?.(t('notice.deleted'), true)
+                } catch (failure) {
+                  const code = failure?.code ?? failure?.rpcError?.code
+                  const key = code ? ERROR_KEYS[code] : undefined
+                  const message = key
+                    ? t(key)
+                    : t('error.fallback', { message: failure instanceof Error ? failure.message : String(failure) })
+                  ctx.contextMenus.notify?.(message)
+                }
+              },
+            }],
+          }), 'session-manager: session delete menu')
+        }
 
         function SidebarEntry({ size = 16, active = false }) {
           return panelIcon(size, active)
