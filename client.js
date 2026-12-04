@@ -31,6 +31,11 @@ window.__ModuleLoader__.load({
         'action.close': '关闭',
         'action.restore': '还原',
         'action.restoreCount': '还原 ({count})',
+        'action.restoreSessions': '还原会话',
+        'action.restoreSessionsCount': '还原会话 ({count})',
+        'action.moveToTrash': '移入回收站',
+        'action.moveToTrashCount': '移入回收站 ({count})',
+        'action.purgeCount': '彻底删除 ({count})',
         'action.purge': '彻底删除',
         'action.confirm': '确认',
         'action.confirmPurge': '确认',
@@ -121,6 +126,11 @@ window.__ModuleLoader__.load({
         'action.close': 'Close',
         'action.restore': 'Restore',
         'action.restoreCount': 'Restore ({count})',
+        'action.restoreSessions': 'Restore sessions',
+        'action.restoreSessionsCount': 'Restore sessions ({count})',
+        'action.moveToTrash': 'Move to trash',
+        'action.moveToTrashCount': 'Move to trash ({count})',
+        'action.purgeCount': 'Purge ({count})',
         'action.purge': 'Purge',
         'action.confirm': 'Confirm',
         'action.confirmPurge': 'Confirm',
@@ -804,6 +814,49 @@ window.__ModuleLoader__.load({
         }))
     }
 
+    function restoreIcon() {
+      return h('svg', { viewBox: '0 0 16 16', width: 14, height: 14, 'aria-hidden': true, focusable: 'false', fill: 'none' },
+        h('path', {
+          d: 'M3.2 6.6 6.5 3.3M3.2 6.6l3.3 3.3',
+          stroke: 'currentColor', strokeWidth: 1.4, strokeLinecap: 'round', strokeLinejoin: 'round',
+        }),
+        h('path', {
+          d: 'M3.2 6.6h5.8a3.3 3.3 0 0 1 0 6.6H6.4',
+          stroke: 'currentColor', strokeWidth: 1.4, strokeLinecap: 'round',
+        }))
+    }
+
+    function purgeIcon() {
+      return h('svg', { viewBox: '0 0 16 16', width: 14, height: 14, 'aria-hidden': true, focusable: 'false', fill: 'none' },
+        h('g', { transform: 'translate(8 8) scale(1.1) translate(-8 -8)' },
+          h('path', {
+            d: 'M3 4.5h10M6 4.5V3.2a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v1.3M4.4 4.5l.5 8.2a1.2 1.2 0 0 0 1.2 1.1h3.8a1.2 1.2 0 0 0 1.2-1.1l.5-8.2',
+            stroke: 'currentColor', strokeWidth: 1.2, strokeLinecap: 'round', strokeLinejoin: 'round',
+            vectorEffect: 'non-scaling-stroke',
+          }),
+          h('path', {
+            d: 'M6.4 7.2 9.6 10.4M9.6 7.2 6.4 10.4',
+            stroke: 'currentColor', strokeWidth: 1.2, strokeLinecap: 'round',
+            vectorEffect: 'non-scaling-stroke',
+          })))
+    }
+
+    function confirmIcon() {
+      return h('svg', { viewBox: '0 0 16 16', width: 14, height: 14, 'aria-hidden': true, focusable: 'false', fill: 'none' },
+        h('path', {
+          d: 'M3 8.5 6.2 11.7 13 4.9',
+          stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round',
+        }))
+    }
+
+    function cancelIcon() {
+      return h('svg', { viewBox: '0 0 16 16', width: 14, height: 14, 'aria-hidden': true, focusable: 'false', fill: 'none' },
+        h('path', {
+          d: 'M4 4 12 12M12 4 4 12',
+          stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round',
+        }))
+    }
+
     function backIcon() {
       return h('svg', { viewBox: '0 0 16 16', width: 13, height: 13, 'aria-hidden': true, focusable: 'false' },
         h('path', { d: 'M10.8 3.3 5.9 8l4.9 4.7', fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round' }))
@@ -1440,16 +1493,17 @@ window.__ModuleLoader__.load({
           h('td', { className: 'sm-cell sm-actions' },
             confirming ? null : h('button', {
               type: 'button',
-              className: 'sm-btn sm-btn--detail',
+              className: 'sm-btn sm-btn--detail sm-action-icon-btn',
               disabled,
-              title: t('action.detail'),
+              'data-tooltip': t('action.detail'),
+              'aria-label': t('action.detail'),
               onClick: () => { openDetail(group, session) },
-            }, t('action.detail')),
+            }, detailIcon()),
             confirming ? null : h('button', {
               type: 'button',
-              className: 'sm-btn sm-btn--primary',
+              className: 'sm-btn sm-btn--primary sm-action-icon-btn',
               disabled,
-              title: t('action.restore'),
+              'data-tooltip': t('action.restore'),
               'aria-label': t('action.restore'),
               onClick: () => {
                 void mutate(session.id, 'restore', result => result.rehomed
@@ -1458,29 +1512,35 @@ window.__ModuleLoader__.load({
               },
             }, busy && busyAction === 'restore'
               ? h('span', { className: 'sm-spinner', 'aria-hidden': true })
-              : t('action.restore')),
+              : restoreIcon()),
             confirming
               ? h(React.Fragment, null,
                 h('button', {
                   type: 'button',
-                  className: 'sm-btn sm-btn--danger',
+                  className: 'sm-btn sm-btn--danger sm-action-icon-btn',
                   disabled,
-                  title: t('action.confirmPurge'),
+                  'data-tooltip': t('action.purge'),
+                  'aria-label': t('action.purge'),
                   onClick: () => { void mutate(session.id, 'purge', () => t('notice.purged')) },
-                }, t('action.confirmPurge')),
+                }, busy && busyAction === 'purge'
+                  ? h('span', { className: 'sm-spinner', 'aria-hidden': true })
+                  : confirmIcon()),
                 h('button', {
                   type: 'button',
-                  className: 'sm-btn',
+                  className: 'sm-btn sm-action-icon-btn',
                   disabled,
+                  'data-tooltip': t('action.cancel'),
+                  'aria-label': t('action.cancel'),
                   onClick: () => { setConfirmPurgeId(null) },
-                }, t('action.cancel')))
+                }, cancelIcon()))
               : h('button', {
                 type: 'button',
-                className: 'sm-btn sm-btn--danger',
+                className: 'sm-btn sm-btn--danger sm-action-icon-btn',
                 disabled,
-                title: t('action.delete'),
+                'data-tooltip': t('action.purge'),
+                'aria-label': t('action.purge'),
                 onClick: () => { setConfirmPurgeId(session.id) },
-              }, t('action.delete'))))
+              }, purgeIcon())))
       }
 
       const rows = groups.flatMap((group) => {
@@ -1621,13 +1681,15 @@ window.__ModuleLoader__.load({
                 onClick: () => {
                   void bulkMutate('restore', selectedVisibleIds, count => t('notice.bulkRestored', { count }))
                 },
-              }, selectedCount > 0 ? t('action.restoreCount', { count: selectedCount }) : t('action.restore')),
+              }, restoreIcon(),
+              selectedCount > 0 ? t('action.restoreSessionsCount', { count: selectedCount }) : t('action.restoreSessions')),
               h('button', {
                 type: 'button',
                 className: `sm-btn${selectedCount > 0 ? ' sm-btn--danger' : ''}`,
                 disabled: selectedCount === 0 || bulkBusy || busyId !== null || loading,
                 onClick: openPurgeDialog,
-              }, selectedCount > 0 ? t('action.deleteCount', { count: selectedCount }) : t('action.delete')))
+              }, purgeIcon(),
+              selectedCount > 0 ? t('action.purgeCount', { count: selectedCount }) : t('action.purge')))
             : h('button', {
               type: 'button',
               className: `sm-btn${selectedCount > 0 ? ' sm-btn--danger' : ''}`,
@@ -1636,7 +1698,8 @@ window.__ModuleLoader__.load({
               onClick: () => {
                 void bulkMutate('trash', selectedVisibleIds, count => t('notice.bulkDeleted', { count }))
               },
-            }, selectedCount > 0 ? t('action.deleteCount', { count: selectedCount }) : t('action.delete'))),
+            }, trashIcon(),
+            selectedCount > 0 ? t('action.moveToTrashCount', { count: selectedCount }) : t('action.moveToTrash'))),
         h('main', { className: 'sm-body', 'aria-busy': loading ? 'true' : 'false' }, body),
         purgeOpen ? h('div', { className: 'sm-modal-backdrop', role: 'presentation' },
           h('div', {
