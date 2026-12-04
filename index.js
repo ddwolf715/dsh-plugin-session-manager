@@ -10,16 +10,16 @@
  * The browser reaches these operations through the authenticated
  * `/session-manager` route registered on `ctx.webServer`.
  */
-import { createHash, randomBytes } from 'node:crypto'
+import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { createReadStream, readFileSync } from 'node:fs'
-import { cp, lstat, mkdir, mkdtemp, open, readFile, readdir, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { copyFile, cp, link, lstat, mkdir, mkdtemp, open, readFile, readdir, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { once } from 'node:events'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { Readable, Transform, Writable } from 'node:stream'
 import { finished, pipeline } from 'node:stream/promises'
-import { crc32, createDeflateRaw } from 'node:zlib'
+import { crc32, createDeflateRaw, inflateRawSync } from 'node:zlib'
 import { fileURLToPath } from 'node:url'
 
 const PLUGIN_DIR = dirname(fileURLToPath(import.meta.url))
@@ -40,6 +40,16 @@ const MAX_SKIPPED_RECORDS = 200
 const MIN_EXPORT_PASSWORD_LENGTH = 8
 const EXPORT_BODY_LIMIT = 64 * 1024
 const ATTACHMENTS_V1_DIR = join(DSH_HOME, 'attachments', 'v1')
+const IMPORT_FORMAT = 'dsh-session-export'
+const IMPORT_MANIFEST_VERSION = 1
+const IMPORT_TOKEN_TTL_MS = 30 * 60 * 1000
+const MAX_IMPORT_ARCHIVE_BYTES = 512 * 1024 * 1024
+const MAX_IMPORT_EXTRACTED_BYTES = 4 * 1024 * 1024 * 1024
+const MAX_IMPORT_ENTRIES = 5000
+const MAX_IMPORT_ENTRY_BYTES = 512 * 1024 * 1024
+const IMPORTED_FILES_DIR = join(DSH_HOME, 'imported-files')
+const IMPORT_BACKUP_DIRNAME = '.dsh-import-backup'
+const IMPORT_TOKENS = new Map()
 const PACKAGE_META = JSON.parse(readFileSync(join(PLUGIN_DIR, 'package.json'), 'utf8'))
 
 /** Required Host services: the HTTP carrier plus the storage and Workspace owners. */
@@ -127,6 +137,25 @@ async function handleRequest(ctx, trashRoot, request, response, serialize) {
       const options = validateExportOptions(body.options)
       const exported = await serialize(() => createSessionExport(ctx, body.sessionIds, options))
       await streamZip(response, exported)
+      return
+    }
+    if (method === 'POST' && url.pathname === `${ROUTE_PREFIX}/import/upload`) {
+      respond(response, 200, { ok: true, ...(await receiveImportUpload(request)) })
+      return
+    }
+    if (method === 'POST' && url.pathname === `${ROUTE_PREFIX}/import/inspect`) {
+      const body = await readBody(request, EXPORT_BODY_LIMIT)
+      respond(response, 200, { ok: true, ...(await inspectImport(ctx, body)) })
+      return
+    }
+    if (method === 'POST' && url.pathname === `${ROUTE_PREFIX}/import/apply`) {
+      const body = await readBody(request, EXPORT_BODY_LIMIT)
+      respond(response, 200, { ok: true, ...(await serialize(() => applyImport(ctx, body))) })
+      return
+    }
+    if (method === 'POST' && url.pathname === `${ROUTE_PREFIX}/import/cancel`) {
+      const body = await readBody(request, EXPORT_BODY_LIMIT)
+      respond(response, 200, { ok: true, ...(await cancelImport(body)) })
       return
     }
     respond(response, 404, { ok: false, code: 'not-found', error: 'Unknown session-manager endpoint.' })
@@ -1986,4 +2015,853 @@ async function writeAll(handle, buffer) {
     const result = await handle.write(buffer, written, buffer.length - written)
     written += result.bytesWritten
   }
+}
+
+/** ============================ Session import (V3) ============================ */
+
+/**
+ * Validate one import archive entry name.
+ * @param {unknown} name - archive or manifest path.
+ * @returns {string} the validated relative POSIX path.
+ */
+export function validateImportEntryName(name) {
+  if (typeof name !== 'string' || name === '' || name.startsWith('/') || name.includes('\\') || /[\u0000-\u001f]/u.test(name)) {
+    throw new ActionError('import-entry-invalid', 'Invalid archive entry path.', 400)
+  }
+  const parts = name.split('/')
+  if (parts.some(part => part === '' || part === '.' || part === '..')) {
+    throw new ActionError('import-entry-invalid', 'Invalid archive entry path.', 400)
+  }
+  return name
+}
+
+/**
+ * Validate the manifest of a current-format export package.
+ * @param {unknown} value - parsed manifest.
+ * @returns {Record<string, any>} the validated manifest.
+ */
+export function validateImportManifest(value) {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    throw new ActionError('import-source-invalid', 'The archive has no readable manifest.', 400)
+  }
+  if (value.format !== IMPORT_FORMAT) {
+    throw new ActionError('import-source-invalid', 'The archive is not a session export.', 400)
+  }
+  if (value.version !== IMPORT_MANIFEST_VERSION) {
+    throw new ActionError('import-source-unsupported-version', 'This export package is not the current format. Re-export it with the current plugin version.', 400)
+  }
+  if (!Array.isArray(value.workspaces) || !Array.isArray(value.sessions) || value.options === null || typeof value.options !== 'object') {
+    throw new ActionError('import-source-unsupported-version', 'This export package is an older intermediate format. Re-export it with the current plugin version.', 400)
+  }
+  for (const session of value.sessions) {
+    if (session === null || typeof session !== 'object' || typeof session.id !== 'string') {
+      throw new ActionError('import-source-invalid', 'The manifest has an invalid session entry.', 400)
+    }
+    try { requireSessionId(session.id) } catch {
+      throw new ActionError('import-source-invalid', 'The manifest has an invalid session id.', 400)
+    }
+    if (session.workspace === null || typeof session.workspace !== 'object' || !Array.isArray(session.files)) {
+      throw new ActionError('import-source-unsupported-version', 'The manifest session entry is missing workspace/file metadata.', 400)
+    }
+    for (const file of session.files) {
+      if (file === null || typeof file !== 'object' || typeof file.role !== 'string') {
+        throw new ActionError('import-source-invalid', 'The manifest has an invalid file entry.', 400)
+      }
+      validateImportEntryName(file.path)
+    }
+  }
+  return value
+}
+
+/**
+ * Derive one stable key for a source workspace.
+ * @param {Record<string, any>} workspace - manifest workspace.
+ * @returns {string} group key.
+ */
+function importWorkspaceKey(workspace) {
+  if (typeof workspace?.id === 'string' && workspace.id !== '') return `id:${workspace.id}`
+  if (typeof workspace?.path === 'string' && workspace.path !== '') return `path:${workspace.path}`
+  return `title:${typeof workspace?.title === 'string' ? workspace.title : ''}`
+}
+
+/**
+ * Group manifest sessions by their source workspace, preserving manifest order.
+ * @param {Record<string, any>} manifest - validated manifest.
+ * @returns {Array<{key: string, sourceWorkspace: Record<string, any>, sessions: Array<Record<string, any>>}>} groups.
+ */
+export function groupImportManifest(manifest) {
+  const groups = new Map()
+  const ensure = workspace => {
+    const key = importWorkspaceKey(workspace)
+    let group = groups.get(key)
+    if (group === undefined) {
+      group = { key, sourceWorkspace: { id: workspace?.id || '', title: workspace?.title || workspace?.path || '', path: workspace?.path || '' }, sessions: [] }
+      groups.set(key, group)
+    }
+    return group
+  }
+  for (const workspace of manifest.workspaces) ensure(workspace)
+  for (const session of manifest.sessions) {
+    const group = ensure(session.workspace)
+    const header = session.header !== null && typeof session.header === 'object' ? session.header : {}
+    group.sessions.push({
+      id: session.id,
+      title: typeof session.title === 'string' ? session.title : '',
+      createdAt: Number(session.createdAt ?? header.createdAt ?? 0),
+      sizeBytes: Number(session.sizeBytes) || 0,
+      eventCount: Number(session.eventCount) || 0,
+      archived: session.archived === true,
+      pinned: session.pinned === true,
+      header,
+      inheritedEventCount: Number(session.inheritedEventCount) || 0,
+      workspace: session.workspace,
+      files: session.files,
+    })
+  }
+  return [...groups.values()]
+}
+
+/**
+ * Rewrite the references of one imported event.
+ * @param {Record<string, any>} event - source event.
+ * @param {{workspacePaths?: Array<[string, string]>, externalPaths?: Array<[string, string]>}} mapping - path mappings.
+ * @returns {Record<string, any>} rewritten event.
+ */
+export function rewriteImportEvent(event, mapping) {
+  const workspacePaths = Array.isArray(mapping?.workspacePaths) ? mapping.workspacePaths : []
+  const externalPaths = Array.isArray(mapping?.externalPaths) ? mapping.externalPaths : []
+  const replaceText = value => {
+    let text = value
+    for (const pair of workspacePaths) {
+      const [from, to] = pair || []
+      if (typeof from === 'string' && from !== '' && typeof to === 'string' && from !== to) text = text.split(from).join(to)
+    }
+    for (const pair of externalPaths) {
+      const [from, to] = pair || []
+      if (typeof from === 'string' && from !== '' && typeof to === 'string' && from !== to) text = text.split(from).join(to)
+    }
+    return text
+  }
+  const walk = value => {
+    if (typeof value === 'string') return replaceText(value)
+    if (Array.isArray(value)) return value.map(walk)
+    if (value !== null && typeof value === 'object') {
+      const result = {}
+      for (const [key, item] of Object.entries(value)) result[key] = walk(item)
+      return result
+    }
+    return value
+  }
+  const result = walk(event)
+  if (result?.type === 'tool/call' && typeof result.data?.arguments === 'string') {
+    try {
+      result.data.arguments = JSON.stringify(walk(JSON.parse(result.data.arguments)))
+    } catch {
+      result.data.arguments = replaceText(result.data.arguments)
+    }
+  }
+  return result
+}
+
+/**
+ * Receive one raw ZIP upload and keep it for inspection.
+ * @param {import('node:http').IncomingMessage} request - request stream.
+ * @returns {Promise<{token: string, bytes: number}>} uploaded archive token.
+ */
+async function receiveImportUpload(request) {
+  const tempDirectory = await mkdtemp(join(tmpdir(), 'dsh-session-manager-upload-'))
+  const zipPath = join(tempDirectory, 'import.zip')
+  const handle = await open(zipPath, 'w')
+  let size = 0
+  try {
+    for await (const chunk of request) {
+      const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
+      size += buffer.length
+      if (size > MAX_IMPORT_ARCHIVE_BYTES) {
+        throw new ActionError('import-too-large', 'The import archive exceeds 512 MB.', 413)
+      }
+      await writeAll(handle, buffer)
+    }
+    await handle.close()
+  } catch (error) {
+    await handle.close().catch(() => {})
+    await rm(tempDirectory, { recursive: true, force: true }).catch(() => {})
+    throw error
+  }
+  if (size === 0) {
+    await rm(tempDirectory, { recursive: true, force: true }).catch(() => {})
+    throw new ActionError('import-source-invalid', 'The uploaded archive is empty.', 400)
+  }
+  const entry = createImportToken({ kind: 'zip', zipPath, tempDirectory })
+  return { token: entry.token, bytes: size }
+}
+
+/**
+ * Create one import token with TTL cleanup.
+ * @param {Record<string, any>} record - token state.
+ * @returns {Record<string, any>} token entry.
+ */
+function createImportToken(record) {
+  const token = randomUUID()
+  const entry = { token, createdAt: Date.now(), ...record }
+  entry.timer = setTimeout(() => { void cleanupImportToken(token) }, IMPORT_TOKEN_TTL_MS)
+  entry.timer.unref?.()
+  IMPORT_TOKENS.set(token, entry)
+  return entry
+}
+
+/**
+ * Remove one import token and its temporary files.
+ * @param {string} token - import token.
+ * @returns {Promise<void>} resolution after cleanup.
+ */
+async function cleanupImportToken(token) {
+  const entry = IMPORT_TOKENS.get(token)
+  if (entry === undefined) return
+  IMPORT_TOKENS.delete(token)
+  if (entry.timer !== undefined) clearTimeout(entry.timer)
+  if (typeof entry.tempDirectory === 'string') {
+    await rm(entry.tempDirectory, { recursive: true, force: true }).catch(() => {})
+  }
+}
+
+/**
+ * Resolve one live import token.
+ * @param {unknown} rawToken - caller token.
+ * @returns {Record<string, any>} token entry.
+ */
+function requireImportToken(rawToken) {
+  const token = typeof rawToken === 'string' ? rawToken : ''
+  const entry = IMPORT_TOKENS.get(token)
+  if (entry === undefined) {
+    throw new ActionError('import-token-invalid', 'The import session was not found. Choose the source again.', 404)
+  }
+  if (Date.now() - entry.createdAt > IMPORT_TOKEN_TTL_MS) {
+    void cleanupImportToken(token)
+    throw new ActionError('import-token-expired', 'The import session expired. Choose the source again.', 410)
+  }
+  return entry
+}
+
+/**
+ * Decrypt one ZipCrypto payload.
+ * @param {Buffer} buffer - encrypted bytes (header + data).
+ * @param {string} password - password.
+ * @returns {{data: Buffer, checkByte: number}} decrypted payload.
+ */
+function decryptZipCrypto(buffer, password) {
+  const keys = createZipCryptoKeys(Buffer.from(password, 'utf8'))
+  const plain = Buffer.alloc(buffer.length)
+  for (let index = 0; index < buffer.length; index += 1) {
+    plain[index] = buffer[index] ^ keys.decryptByte()
+    keys.update(plain[index])
+  }
+  if (plain.length < 12) throw new Error('encrypted entry is too short')
+  return { data: plain.subarray(12), checkByte: plain[11] }
+}
+
+/**
+ * Read the central directory of one ZIP32 archive.
+ * @param {string} zipPath - archive path.
+ * @returns {Promise<{entries: Array<Record<string, any>>, totalUncompressed: number}>} parsed index.
+ */
+async function readZipIndex(zipPath) {
+  const handle = await open(zipPath, 'r')
+  try {
+    const info = await handle.stat()
+    const tailLength = Math.min(info.size, 66 * 1024)
+    const tail = Buffer.alloc(tailLength)
+    await handle.read(tail, 0, tailLength, info.size - tailLength)
+    let eocd = -1
+    for (let index = tail.length - 22; index >= 0; index -= 1) {
+      if (tail.readUInt32LE(index) === ZIP_EOCD_SIGNATURE) { eocd = index; break }
+    }
+    if (eocd < 0) throw new ActionError('import-source-invalid', 'The archive is not a readable ZIP file.', 400)
+    const totalEntries = tail.readUInt16LE(eocd + 10)
+    const centralSize = tail.readUInt32LE(eocd + 12)
+    const centralOffset = tail.readUInt32LE(eocd + 16)
+    if (totalEntries === 0xffff || centralSize === 0xffffffff || centralOffset === 0xffffffff) {
+      throw new ActionError('import-source-invalid', 'ZIP64 archives are not supported.', 400)
+    }
+    if (totalEntries > MAX_IMPORT_ENTRIES) throw new ActionError('import-too-large', 'The archive contains too many files.', 413)
+    if (centralOffset + centralSize > info.size) throw new ActionError('import-source-invalid', 'The archive directory is out of range.', 400)
+    const central = Buffer.alloc(centralSize)
+    await handle.read(central, 0, centralSize, centralOffset)
+    const entries = []
+    let totalUncompressed = 0
+    let cursor = 0
+    for (let index = 0; index < totalEntries; index += 1) {
+      if (central.readUInt32LE(cursor) !== ZIP_CENTRAL_SIGNATURE) {
+        throw new ActionError('import-source-invalid', 'The archive directory is corrupted.', 400)
+      }
+      const flags = central.readUInt16LE(cursor + 8)
+      const method = central.readUInt16LE(cursor + 10)
+      const checksum = central.readUInt32LE(cursor + 16)
+      const compressedSize = central.readUInt32LE(cursor + 20)
+      const uncompressedSize = central.readUInt32LE(cursor + 24)
+      const nameLength = central.readUInt16LE(cursor + 28)
+      const extraLength = central.readUInt16LE(cursor + 30)
+      const commentLength = central.readUInt16LE(cursor + 32)
+      const localOffset = central.readUInt32LE(cursor + 42)
+      if (compressedSize === 0xffffffff || uncompressedSize === 0xffffffff || localOffset === 0xffffffff) {
+        throw new ActionError('import-source-invalid', 'ZIP64 archives are not supported.', 400)
+      }
+      if (uncompressedSize > MAX_IMPORT_ENTRY_BYTES) throw new ActionError('import-too-large', 'One archive entry is too large.', 413)
+      const name = central.subarray(cursor + 46, cursor + 46 + nameLength).toString('utf8')
+      const localHeader = Buffer.alloc(30)
+      await handle.read(localHeader, 0, 30, localOffset)
+      if (localHeader.readUInt32LE(0) !== ZIP_LOCAL_SIGNATURE) {
+        throw new ActionError('import-source-invalid', 'The archive entry header is corrupted.', 400)
+      }
+      const localNameLength = localHeader.readUInt16LE(26)
+      const localExtraLength = localHeader.readUInt16LE(28)
+      entries.push({
+        name,
+        flags,
+        method,
+        crc: checksum,
+        compressedSize,
+        uncompressedSize,
+        dataOffset: localOffset + 30 + localNameLength + localExtraLength,
+        encrypted: (flags & 0x1) === 0x1,
+      })
+      totalUncompressed += uncompressedSize
+      cursor += 46 + nameLength + extraLength + commentLength
+    }
+    if (totalUncompressed > MAX_IMPORT_EXTRACTED_BYTES) throw new ActionError('import-too-large', 'The archive expands beyond 4 GB.', 413)
+    return { entries, totalUncompressed }
+  } finally {
+    await handle.close().catch(() => {})
+  }
+}
+
+/**
+ * Read one entry from a ZIP32 archive.
+ * @param {string} zipPath - archive path.
+ * @param {Record<string, any>} entry - archive entry.
+ * @param {string} password - optional ZipCrypto password.
+ * @returns {Promise<Buffer>} entry bytes.
+ */
+async function readZipEntryBuffer(zipPath, entry, password) {
+  const handle = await open(zipPath, 'r')
+  try {
+    const buffer = Buffer.alloc(entry.compressedSize)
+    await handle.read(buffer, 0, buffer.length, entry.dataOffset)
+    let payload = buffer
+    if (entry.encrypted) {
+      if (typeof password !== 'string' || password === '') {
+        throw new ActionError('import-password-required', 'This archive is encrypted. Enter its password.', 400)
+      }
+      let decrypted
+      try {
+        decrypted = decryptZipCrypto(buffer, password)
+      } catch {
+        throw new ActionError('import-password-incorrect', 'The archive password is incorrect.', 400)
+      }
+      if (decrypted.checkByte !== ((entry.crc >>> 24) & 0xff)) {
+        throw new ActionError('import-password-incorrect', 'The archive password is incorrect.', 400)
+      }
+      payload = decrypted.data
+    }
+    let data
+    try {
+      data = entry.method === 8 ? inflateRawSync(payload) : payload
+    } catch {
+      if (entry.encrypted) throw new ActionError('import-password-incorrect', 'The archive password is incorrect.', 400)
+      throw new ActionError('import-source-invalid', 'An archive entry could not be decompressed.', 400)
+    }
+    if (data.length !== entry.uncompressedSize || (crc32(data) >>> 0) !== entry.crc) {
+      if (entry.encrypted) throw new ActionError('import-password-incorrect', 'The archive password is incorrect.', 400)
+      throw new ActionError('import-source-invalid', 'An archive entry failed its checksum.', 400)
+    }
+    return data
+  } finally {
+    await handle.close().catch(() => {})
+  }
+}
+
+/**
+ * Test whether one package entry exists.
+ * @param {Record<string, any>} tokenEntry - import token.
+ * @param {string} name - package entry name.
+ * @returns {Promise<boolean>} true when present.
+ */
+async function packageEntryExists(tokenEntry, name) {
+  const safeName = validateImportEntryName(name)
+  if (tokenEntry.kind === 'zip') return tokenEntry.zipEntries?.has(safeName) === true
+  const root = resolve(tokenEntry.rootDir)
+  const absolute = resolve(root, safeName)
+  const relation = relative(root, absolute)
+  if (relation === '' || relation.startsWith('..') || isAbsolute(relation)) return false
+  return pathExists(absolute)
+}
+
+/**
+ * Read one package entry.
+ * @param {Record<string, any>} tokenEntry - import token.
+ * @param {string} name - package entry name.
+ * @returns {Promise<Buffer>} entry bytes.
+ */
+async function readPackageFile(tokenEntry, name) {
+  const safeName = validateImportEntryName(name)
+  if (tokenEntry.kind === 'zip') {
+    const entry = tokenEntry.zipEntries?.get(safeName)
+    if (entry === undefined) throw new ActionError('import-entry-invalid', `Missing archive entry: ${safeName}`, 400)
+    return readZipEntryBuffer(tokenEntry.zipPath, entry, tokenEntry.password)
+  }
+  const root = resolve(tokenEntry.rootDir)
+  const absolute = resolve(root, safeName)
+  const relation = relative(root, absolute)
+  if (relation === '' || relation.startsWith('..') || isAbsolute(relation)) {
+    throw new ActionError('import-entry-invalid', 'Invalid package entry path.', 400)
+  }
+  return readFile(absolute)
+}
+
+/**
+ * Inspect one import source and build the preview.
+ * @param {import('@deepseek-ai/cordis').Context} ctx - Host context.
+ * @param {Record<string, any>} body - inspect request.
+ * @returns {Promise<Record<string, any>>} preview payload.
+ */
+async function inspectImport(ctx, body) {
+  const kind = body?.kind
+  let tokenEntry
+  if (kind === 'folder') {
+    const rawPath = typeof body.path === 'string' ? body.path : ''
+    if (!isAbsolute(rawPath)) throw new ActionError('import-source-invalid', 'Choose an absolute folder path.', 400)
+    const resolved = resolve(rawPath)
+    const info = await stat(resolved).catch(() => null)
+    if (info === null || !info.isDirectory()) throw new ActionError('import-source-invalid', 'The selected folder does not exist.', 400)
+    tokenEntry = createImportToken({ kind: 'folder', rootDir: resolved })
+  } else if (kind === 'zip') {
+    tokenEntry = requireImportToken(body.token)
+    if (tokenEntry.kind !== 'zip') throw new ActionError('import-source-invalid', 'The upload token is invalid.', 400)
+    if (typeof body.password === 'string') tokenEntry.password = body.password
+    if (tokenEntry.index === undefined) {
+      tokenEntry.index = await readZipIndex(tokenEntry.zipPath)
+      tokenEntry.zipEntries = new Map(tokenEntry.index.entries.map(entry => [entry.name, entry]))
+    }
+  } else {
+    throw new ActionError('import-source-invalid', 'Unsupported import source.', 400)
+  }
+
+  try {
+    let manifest
+    try {
+      manifest = validateImportManifest(JSON.parse((await readPackageFile(tokenEntry, 'manifest.json')).toString('utf8')))
+    } catch (error) {
+      if (error instanceof ActionError) throw error
+      throw new ActionError('import-source-invalid', 'The archive manifest is not valid JSON.', 400)
+    }
+    tokenEntry.manifest = manifest
+    const groups = groupImportManifest(manifest)
+    for (const group of groups) {
+      for (const session of group.sessions) {
+        const snapshot = await ctx.sessionPersistence.stat(session.id).catch(() => undefined)
+        session.exists = snapshot?.location?.path !== undefined
+      }
+      const counts = { workspaceFiles: 0, externalFiles: 0, attachments: 0, missingFiles: 0 }
+      for (const session of group.sessions) {
+        for (const file of session.files) {
+          if (file.role === 'workspace-file') counts.workspaceFiles += 1
+          else if (file.role === 'external-file') counts.externalFiles += 1
+          else if (file.role === 'attachment') counts.attachments += 1
+          if (['workspace-file', 'external-file', 'attachment'].includes(file.role)) {
+            try {
+              if (!(await packageEntryExists(tokenEntry, file.path))) counts.missingFiles += 1
+            } catch {
+              counts.missingFiles += 1
+            }
+          }
+        }
+      }
+      group.counts = counts
+    }
+    tokenEntry.groups = groups
+    const defaultWorkspaceId = await readDefaultWorkspaceId()
+    const currentWorkspaces = ctx.workspaceRegistry.list().map(workspace => ({
+      id: String(workspace.id),
+      title: workspace.title || workspace.path || '',
+      path: typeof workspace.path === 'string' ? workspace.path : '',
+      isDefault: String(workspace.id) === defaultWorkspaceId,
+    }))
+    const encrypted = tokenEntry.kind === 'zip' && (tokenEntry.index?.entries || []).some(entry => entry.encrypted)
+    return {
+      token: tokenEntry.token,
+      source: { kind: tokenEntry.kind, encrypted },
+      manifest: { format: manifest.format, version: manifest.version, exportedAt: manifest.exportedAt, options: manifest.options },
+      current: { defaultWorkspaceId, workspaces: currentWorkspaces },
+      groups,
+      warnings: [],
+    }
+  } catch (error) {
+    const isPasswordError = error instanceof ActionError && (error.code === 'import-password-required' || error.code === 'import-password-incorrect')
+    if (!isPasswordError) await cleanupImportToken(tokenEntry.token)
+    throw error
+  }
+}
+
+/**
+ * Read the current default workspace id.
+ * @returns {Promise<string>} workspace id or empty string.
+ */
+async function readDefaultWorkspaceId() {
+  try {
+    const state = JSON.parse(await readFile(join(DSH_HOME, 'storages', 'workspace.json'), 'utf8'))
+    return typeof state?.global?.defaultWorkspaceId === 'string' ? state.global.defaultWorkspaceId : ''
+  } catch {
+    return ''
+  }
+}
+
+/**
+ * Normalize one relative file path from a manifest.
+ * @param {unknown} value - manifest relative path.
+ * @returns {string} validated relative POSIX path.
+ */
+function importRelativePath(value) {
+  if (typeof value !== 'string' || value === '') throw new ActionError('import-entry-invalid', 'The manifest has an invalid relative path.', 400)
+  const normalized = value.split(/[\\/]/u).filter(part => part !== '' && part !== '.').join('/')
+  if (normalized === '' || normalized.split('/').some(part => part === '..')) {
+    throw new ActionError('import-entry-invalid', 'The manifest has an invalid relative path.', 400)
+  }
+  return normalized
+}
+
+/**
+ * Return a safe file name for imported external files/attachment references.
+ * @param {unknown} value - source name or path.
+ * @returns {string} sanitized file name.
+ */
+function importSafeFileName(value) {
+  if (typeof value !== 'string') return ''
+  const name = value.split(/[\\/]/u).pop() || ''
+  const safe = name.replace(/[\u0000-\u001f<>:"|?*]/gu, '_').trim()
+  if (safe === '' || safe === '.' || safe === '..') return ''
+  return safe
+}
+
+/**
+ * Test whether bytes are a recognizable image payload.
+ * @param {Buffer} data - file bytes.
+ * @returns {boolean} true for PNG/JPEG/GIF/WebP.
+ */
+function looksLikeImageBytes(data) {
+  if (data.length >= 8 && data.readUInt32BE(0) === 0x89504e47) return true
+  if (data.length >= 3 && data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff) return true
+  if (data.length >= 6 && data.toString('ascii', 0, 3) === 'GIF') return true
+  if (data.length >= 12 && data.toString('ascii', 0, 4) === 'RIFF' && data.toString('ascii', 8, 12) === 'WEBP') return true
+  return false
+}
+
+/**
+ * Compute the sha256 hex digest of one buffer.
+ * @param {Buffer} data - bytes.
+ * @returns {string} hex digest.
+ */
+function sha256Hex(data) {
+  return createHash('sha256').update(data).digest('hex')
+}
+
+/**
+ * Write one content-addressed attachment object, preserving its id.
+ * @param {Record<string, any>} tokenEntry - import token.
+ * @param {Record<string, any>} file - manifest attachment record.
+ * @param {{restored: number, reused: number}} stats - counters.
+ * @param {Array<Record<string, any>>} warnings - warning accumulator.
+ * @returns {Promise<void>} resolution after the object is stored.
+ */
+async function restoreImportAttachment(tokenEntry, file, stats, warnings) {
+  const attachmentId = typeof file.attachmentId === 'string' ? file.attachmentId : ''
+  const hex = attachmentId.startsWith('sha256:') ? attachmentId.slice(7) : (typeof file.sha256 === 'string' ? file.sha256 : '')
+  if (!/^[0-9a-f]{64}$/u.test(hex)) {
+    warnings.push({ code: 'invalid-attachment', message: `Skipped attachment with an invalid id: ${file.path}` })
+    return
+  }
+  const data = await readPackageFile(tokenEntry, file.path)
+  if (sha256Hex(data) !== hex) {
+    warnings.push({ code: 'attachment-checksum', message: `Attachment checksum mismatch: ${hex}` })
+    return
+  }
+  const isImage = (typeof file.mediaType === 'string' && file.mediaType.startsWith('image/')) || looksLikeImageBytes(data)
+  const objectPath = isImage
+    ? join(ATTACHMENTS_V1_DIR, 'objects', hex.slice(0, 2), hex)
+    : join(ATTACHMENTS_V1_DIR, 'file-objects', hex.slice(0, 2), hex)
+  if (await pathExists(objectPath)) {
+    stats.reused += 1
+  } else {
+    await mkdir(dirname(objectPath), { recursive: true })
+    const temporary = `${objectPath}.import-${randomUUID()}`
+    await writeFile(temporary, data)
+    await rename(temporary, objectPath)
+    stats.restored += 1
+  }
+  if (!isImage) {
+    const name = importSafeFileName(file.name || file.sourcePath || '')
+    if (name !== '') {
+      const referencePath = join(ATTACHMENTS_V1_DIR, 'files', hex.slice(0, 2), hex, name)
+      if (!(await pathExists(referencePath))) {
+        await mkdir(dirname(referencePath), { recursive: true })
+        try { await link(objectPath, referencePath) } catch { await copyFile(objectPath, referencePath).catch(() => {}) }
+      }
+    }
+  }
+}
+
+/**
+ * Restore one workspace file into the target workspace.
+ * @param {Record<string, any>} tokenEntry - import token.
+ * @param {{id: string, path: string}} targetWorkspace - target workspace facts.
+ * @param {Record<string, any>} file - manifest file record.
+ * @param {Record<string, number>} stats - counters.
+ * @param {string} stamp - backup timestamp.
+ * @param {Map<string, string>} done - already-restored relative paths per workspace.
+ * @param {Array<Record<string, any>>} warnings - warning accumulator.
+ * @returns {Promise<void>} resolution after the file is restored.
+ */
+async function restoreImportWorkspaceFile(tokenEntry, targetWorkspace, file, stats, stamp, done, warnings) {
+  if (typeof file.relativePath !== 'string' || file.relativePath === '') {
+    warnings.push({ code: 'missing-relative-path', message: `Skipped workspace file without a relative path: ${file.path}` })
+    return
+  }
+  const relativePath = importRelativePath(file.relativePath)
+  const key = `${targetWorkspace.id}|${relativePath}`
+  if (done.has(key)) return
+  const data = await readPackageFile(tokenEntry, file.path)
+  const expected = typeof file.sha256 === 'string' ? file.sha256 : ''
+  if (expected !== '' && sha256Hex(data) !== expected) {
+    warnings.push({ code: 'file-checksum', message: `Workspace file checksum mismatch: ${relativePath}` })
+    stats.skipped += 1
+    return
+  }
+  const root = resolve(targetWorkspace.path)
+  const absolute = resolve(root, relativePath)
+  const relation = relative(root, absolute)
+  if (relation === '' || relation.startsWith('..') || isAbsolute(relation)) {
+    throw new ActionError('import-entry-invalid', 'A workspace file would escape the target workspace.', 400)
+  }
+  let existing = null
+  try { existing = await stat(absolute) } catch { existing = null }
+  let replaced = false
+  if (existing !== null && existing.isFile()) {
+    const existingHash = await hashFile(absolute)
+    if (expected !== '' && existingHash === expected) {
+      stats.skipped += 1
+      done.set(key, expected)
+      return
+    }
+    const backupPath = join(root, IMPORT_BACKUP_DIRNAME, stamp, relativePath)
+    await mkdir(dirname(backupPath), { recursive: true })
+    await copyFile(absolute, backupPath)
+    stats.backedUp += 1
+    replaced = true
+  }
+  await mkdir(dirname(absolute), { recursive: true })
+  await writeFile(absolute, data)
+  if (replaced) stats.replaced += 1
+  else stats.restored += 1
+  done.set(key, expected)
+}
+
+/**
+ * Restore one external file into the imported-files directory.
+ * @param {Record<string, any>} tokenEntry - import token.
+ * @param {Record<string, any>} file - manifest file record.
+ * @param {Record<string, number>} stats - counters.
+ * @param {Array<Record<string, any>>} warnings - warning accumulator.
+ * @returns {Promise<[string, string]|null>} old path to new path mapping.
+ */
+async function restoreImportExternalFile(tokenEntry, file, stats, warnings) {
+  const data = await readPackageFile(tokenEntry, file.path)
+  const expected = typeof file.sha256 === 'string' ? file.sha256 : ''
+  if (expected !== '' && sha256Hex(data) !== expected) {
+    warnings.push({ code: 'file-checksum', message: `External file checksum mismatch: ${file.sourcePath || file.path}` })
+    return null
+  }
+  const hex = expected !== '' ? expected : sha256Hex(data)
+  const name = importSafeFileName(file.sourcePath || file.path) || hex
+  const directory = join(IMPORTED_FILES_DIR, hex)
+  const absolute = join(directory, name)
+  if (!(await pathExists(absolute))) {
+    await mkdir(directory, { recursive: true })
+    await writeFile(absolute, data)
+    stats.externalRestored += 1
+  }
+  const oldPath = typeof file.sourcePath === 'string' ? file.sourcePath : ''
+  return oldPath === '' ? null : [oldPath, absolute]
+}
+
+/**
+ * Remove a partially created imported session.
+ * @param {import('@deepseek-ai/cordis').Context} ctx - Host context.
+ * @param {string} id - session id.
+ * @returns {Promise<void>} resolution after cleanup.
+ */
+async function removeImportedSession(ctx, id) {
+  const snapshot = await ctx.sessionPersistence.stat(id).catch(() => undefined)
+  if (snapshot?.location?.path === undefined) return
+  await rm(dirname(snapshot.location.path), { recursive: true, force: true }).catch(() => {})
+}
+
+/**
+ * Import one session log with rewritten references.
+ * @param {import('@deepseek-ai/cordis').Context} ctx - Host context.
+ * @param {Record<string, any>} tokenEntry - import token.
+ * @param {{session: Record<string, any>, workspace: Record<string, any>}} item - import item.
+ * @param {Array<[string, string]>} workspacePaths - workspace path mapping.
+ * @param {Array<[string, string]>} externalPaths - external path mapping.
+ * @returns {Promise<void>} resolution after the session is attached.
+ */
+async function importOneSession(ctx, tokenEntry, item, workspacePaths, externalPaths) {
+  const session = item.session
+  const workspace = item.workspace
+  const sourceText = (await readPackageFile(tokenEntry, `sessions/${session.id}/session.jsonl`)).toString('utf8')
+  const header = { ...(session.header || {}), id: session.id, cwd: workspace.path }
+  const mapping = { workspacePaths, externalPaths }
+  let writer
+  try {
+    writer = await ctx.sessionPersistence.create(header, { inheritedEventCount: session.inheritedEventCount })
+    let batch = []
+    for (const line of sourceText.split('\n')) {
+      if (line.trim() === '') continue
+      let event
+      try {
+        event = JSON.parse(line)
+      } catch {
+        throw new ActionError('import-source-invalid', 'A session log line is not valid JSON.', 400)
+      }
+      batch.push(rewriteImportEvent(event, mapping))
+      if (batch.length >= 200) {
+        await writer.append(batch)
+        batch = []
+      }
+    }
+    if (batch.length > 0) await writer.append(batch)
+    await writer.flush()
+    await writer.close()
+    writer = undefined
+  } catch (error) {
+    if (writer !== undefined) await writer.close().catch(() => {})
+    await removeImportedSession(ctx, session.id)
+    throw error instanceof ActionError ? error : new ActionError('import-session-failed', error instanceof Error ? error.message : String(error), 500)
+  }
+  await workspace.attachSession(session.id)
+  if (session.archived) await ctx.workspaceRegistry.archiveSession(session.id).catch(() => {})
+  if (session.pinned) await ctx.workspaceRegistry.pinSession(session.id).catch(() => {})
+  const artifacts = session.files.filter(file => file.role === 'artifact')
+  if (artifacts.length > 0) {
+    const snapshot = await ctx.sessionPersistence.stat(session.id)
+    if (snapshot?.location?.path !== undefined) {
+      const sessionDirectory = dirname(snapshot.location.path)
+      for (const artifact of artifacts) {
+        const prefix = `sessions/${session.id}/artifacts/`
+        if (!artifact.path.startsWith(prefix)) continue
+        const relativePath = importRelativePath(artifact.path.slice(prefix.length))
+        const target = join(sessionDirectory, 'artifacts', relativePath)
+        await mkdir(dirname(target), { recursive: true })
+        await writeFile(target, await readPackageFile(tokenEntry, artifact.path))
+      }
+    }
+  }
+}
+
+/**
+ * Apply one inspected import.
+ * @param {import('@deepseek-ai/cordis').Context} ctx - Host context.
+ * @param {Record<string, any>} body - apply request.
+ * @returns {Promise<Record<string, any>>} import result.
+ */
+async function applyImport(ctx, body) {
+  const tokenEntry = requireImportToken(body.token)
+  if (tokenEntry.manifest === undefined || tokenEntry.groups === undefined) {
+    throw new ActionError('import-source-invalid', 'Inspect the package before importing it.', 400)
+  }
+  if (!Array.isArray(body.selections) || body.selections.length === 0) {
+    throw new ActionError('import-source-invalid', 'Choose at least one session to import.', 400)
+  }
+  const groups = new Map(tokenEntry.groups.map(group => [group.key, group]))
+  const workspaces = new Map(ctx.workspaceRegistry.list().map(workspace => [String(workspace.id), workspace]))
+  const plan = []
+  const failed = []
+  for (const selection of body.selections) {
+    const group = groups.get(String(selection?.groupKey))
+    if (group === undefined) throw new ActionError('import-source-invalid', 'The import selection refers to an unknown workspace group.', 400)
+    const workspaceId = typeof selection?.workspaceId === 'string' ? selection.workspaceId : ''
+    const workspace = workspaces.get(workspaceId)
+    if (workspace === undefined) throw new ActionError('import-workspace-unknown', 'Choose an existing target workspace.', 400)
+    const status = await workspace.status().catch(() => 'missing-dir')
+    if (status !== 'ok') throw new ActionError('import-workspace-unknown', 'The target workspace directory is not available.', 400)
+    const ids = Array.isArray(selection.sessionIds) ? selection.sessionIds : []
+    for (const rawId of ids) {
+      const id = typeof rawId === 'string' ? rawId : ''
+      const session = group.sessions.find(candidate => candidate.id === id)
+      if (session === undefined) throw new ActionError('import-source-invalid', 'The import selection refers to an unknown session.', 400)
+      if (session.exists) {
+        failed.push({ id, code: 'import-session-exists', message: 'A session with this id already exists.' })
+        continue
+      }
+      if (plan.some(item => item.session.id === id)) continue
+      plan.push({ session, workspace })
+    }
+  }
+  const fileStats = { restored: 0, replaced: 0, backedUp: 0, skipped: 0, externalRestored: 0 }
+  const attachmentStats = { restored: 0, reused: 0, remapped: 0 }
+  const warnings = []
+  const imported = []
+  try {
+    const attachmentFiles = []
+    const seenAttachments = new Set()
+    for (const item of plan) {
+      for (const file of item.session.files) {
+        if (file.role !== 'attachment') continue
+        const key = typeof file.attachmentId === 'string' ? file.attachmentId : file.path
+        if (seenAttachments.has(key)) continue
+        seenAttachments.add(key)
+        attachmentFiles.push(file)
+      }
+    }
+    for (const file of attachmentFiles) await restoreImportAttachment(tokenEntry, file, attachmentStats, warnings)
+
+    const stamp = new Date().toISOString().replace(/[:.]/gu, '-')
+    const restoredWorkspaceFiles = new Map()
+    const externalBySession = new Map()
+    for (const item of plan) {
+      const externalPaths = []
+      for (const file of item.session.files) {
+        if (file.role === 'workspace-file') {
+          await restoreImportWorkspaceFile(tokenEntry, item.workspace, file, fileStats, stamp, restoredWorkspaceFiles, warnings)
+        } else if (file.role === 'external-file') {
+          const mapping = await restoreImportExternalFile(tokenEntry, file, fileStats, warnings)
+          if (mapping !== null) externalPaths.push(mapping)
+        }
+      }
+      externalBySession.set(item.session.id, externalPaths)
+    }
+
+    for (const item of plan) {
+      const sourceWorkspacePath = typeof item.session.workspace?.path === 'string' ? item.session.workspace.path : (typeof item.session.header?.cwd === 'string' ? item.session.header.cwd : '')
+      const workspacePaths = sourceWorkspacePath !== '' && sourceWorkspacePath !== item.workspace.path ? [[sourceWorkspacePath, item.workspace.path]] : []
+      try {
+        await importOneSession(ctx, tokenEntry, item, workspacePaths, externalBySession.get(item.session.id) || [])
+        imported.push({ id: item.session.id, title: item.session.title, workspaceId: String(item.workspace.id) })
+      } catch (error) {
+        failed.push({ id: item.session.id, code: error.code || 'import-session-failed', message: error.message })
+      }
+    }
+  } finally {
+    await cleanupImportToken(tokenEntry.token)
+  }
+  return { imported, failed, files: fileStats, attachments: attachmentStats, warnings }
+}
+
+/**
+ * Cancel one import token.
+ * @param {Record<string, any>} body - cancel request.
+ * @returns {Promise<{cancelled: true}>} result.
+ */
+async function cancelImport(body) {
+  const token = typeof body?.token === 'string' ? body.token : ''
+  await cleanupImportToken(token)
+  return { cancelled: true }
 }

@@ -35,6 +35,43 @@ window.__ModuleLoader__.load({
         'export.passwordConfirm': '确认密码',
         'export.passwordTooShort': '密码至少 8 个字符。',
         'export.passwordMismatch': '两次输入的密码不一致。',
+        'action.import': '导入',
+        'import.title': '导入会话',
+        'import.sourceHint': '选择导出的 ZIP 文件，或选择已解压的导出文件夹。',
+        'import.chooseZip': '选择 ZIP 文件…',
+        'import.chooseFolder': '选择已解压文件夹…',
+        'import.passwordTitle': '该 ZIP 已加密',
+        'import.passwordHint': '请输入导出时设置的密码。',
+        'import.unlock': '解锁',
+        'import.previewTitle': '选择要导入的会话',
+        'import.previewHint': '按原工作区分组；为每个工作区分组选择导入到当前 DSH 的哪个工作区。',
+        'import.targetWorkspace': '目标工作区',
+        'import.chooseDirectory': '选择本机目录…',
+        'import.selectWorkspace': '选择工作区…',
+        'import.requiredHint': '已勾选会话的工作区必须选择目标工作区。',
+        'import.existing': '已存在',
+        'import.selectAll': '全选',
+        'import.selectedCount': '已选 {count} 个会话',
+        'import.apply': '导入 ({count})',
+        'import.importing': '正在导入…',
+        'import.resultTitle': '导入结果',
+        'import.resultImported': '成功导入 {count} 个会话。',
+        'import.resultFailed': '失败 {count} 个会话。',
+        'import.resultFiles': '文件：恢复 {restored}，覆盖 {replaced}，备份 {backedUp}，跳过 {skipped}。',
+        'import.resultAttachments': '附件：恢复 {restored}，复用 {reused}。',
+        'import.resultExternal': '外部文件：恢复 {count} 个。',
+        'import.resultWarnings': '{count} 条警告',
+        'import.workspaceCreated': '已新建工作区「{name}」。',
+        'import.done': '完成',
+        'import.noSessions': '包里没有可导入的会话。',
+        'error.importSourceInvalid': '不是有效的导出包。',
+        'error.importUnsupportedVersion': '该导出包不是当前格式，请用当前版本重新导出。',
+        'error.importPasswordRequired': '该 ZIP 需要密码。',
+        'error.importPasswordIncorrect': '密码不正确。',
+        'error.importTokenExpired': '导入会话已过期，请重新选择来源。',
+        'error.importWorkspaceUnknown': '目标工作区不可用，请重新选择。',
+        'error.importTooLarge': '导入包超过大小限制。',
+        'error.importEntryInvalid': '导入包内容不合法。',
         'action.detail': '详情',
         'action.revealWorkspace': '打开工作区文件夹',
         'action.revealSession': '打开会话文件所在文件夹',
@@ -144,6 +181,43 @@ window.__ModuleLoader__.load({
         'export.passwordConfirm': 'Confirm password',
         'export.passwordTooShort': 'The password must be at least 8 characters.',
         'export.passwordMismatch': 'The passwords do not match.',
+        'action.import': 'Import',
+        'import.title': 'Import sessions',
+        'import.sourceHint': 'Choose an exported ZIP file, or an already extracted export folder.',
+        'import.chooseZip': 'Choose ZIP file…',
+        'import.chooseFolder': 'Choose extracted folder…',
+        'import.passwordTitle': 'This ZIP is encrypted',
+        'import.passwordHint': 'Enter the password used when exporting.',
+        'import.unlock': 'Unlock',
+        'import.previewTitle': 'Choose sessions to import',
+        'import.previewHint': 'Grouped by the original workspace. Choose the target workspace in the current DSH for each group.',
+        'import.targetWorkspace': 'Target workspace',
+        'import.chooseDirectory': 'Choose a local folder…',
+        'import.selectWorkspace': 'Choose a workspace…',
+        'import.requiredHint': 'Groups with selected sessions need a target workspace.',
+        'import.existing': 'Already exists',
+        'import.selectAll': 'Select all',
+        'import.selectedCount': '{count} sessions selected',
+        'import.apply': 'Import ({count})',
+        'import.importing': 'Importing…',
+        'import.resultTitle': 'Import result',
+        'import.resultImported': 'Imported {count} sessions.',
+        'import.resultFailed': '{count} sessions failed.',
+        'import.resultFiles': 'Files: restored {restored}, replaced {replaced}, backed up {backedUp}, skipped {skipped}.',
+        'import.resultAttachments': 'Attachments: restored {restored}, reused {reused}.',
+        'import.resultExternal': 'External files: restored {count}.',
+        'import.resultWarnings': '{count} warnings',
+        'import.workspaceCreated': 'Created workspace "{name}".',
+        'import.done': 'Done',
+        'import.noSessions': 'The package has no sessions to import.',
+        'error.importSourceInvalid': 'This is not a valid export package.',
+        'error.importUnsupportedVersion': 'This export package is not the current format. Re-export it with the current version.',
+        'error.importPasswordRequired': 'This ZIP needs a password.',
+        'error.importPasswordIncorrect': 'The password is incorrect.',
+        'error.importTokenExpired': 'The import session expired. Choose the source again.',
+        'error.importWorkspaceUnknown': 'The target workspace is unavailable. Choose it again.',
+        'error.importTooLarge': 'The import package exceeds the size limit.',
+        'error.importEntryInvalid': 'The import package contains invalid entries.',
         'action.detail': 'Info',
         'action.revealWorkspace': 'Open workspace folder',
         'action.revealSession': 'Show session file location',
@@ -248,6 +322,15 @@ window.__ModuleLoader__.load({
       'export-password-missing': 'error.exportPasswordMissing',
       'export-password-too-short': 'error.exportPasswordTooShort',
       'export-encrypt-failed': 'error.exportEncryptFailed',
+      'import-source-invalid': 'error.importSourceInvalid',
+      'import-source-unsupported-version': 'error.importUnsupportedVersion',
+      'import-password-required': 'error.importPasswordRequired',
+      'import-password-incorrect': 'error.importPasswordIncorrect',
+      'import-token-invalid': 'error.importTokenExpired',
+      'import-token-expired': 'error.importTokenExpired',
+      'import-workspace-unknown': 'error.importWorkspaceUnknown',
+      'import-too-large': 'error.importTooLarge',
+      'import-entry-invalid': 'error.importEntryInvalid',
     }
 
     const CSS = `
@@ -737,6 +820,31 @@ window.__ModuleLoader__.load({
 .sm-export-field { display: flex; flex: 1 1 0; flex-direction: column; min-width: 0; }
 .sm-export-field .sm-modal-label { margin: 0 0 4px; }
 .sm-export-field .sm-modal-input { height: 30px; padding: 0 8px; font-size: 12.5px; }
+.sm-modal--import { width: min(840px, 100%); }
+.sm-import-section { margin-top: 14px; }
+.sm-import-group { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--dsw-alias-border-l1); }
+.sm-import-group:first-of-type { margin-top: 8px; padding-top: 0; border-top: 0; }
+.sm-import-group-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.sm-import-source { min-width: 0; }
+.sm-import-source-title { font-size: 13px; font-weight: 600; }
+.sm-import-source-path { margin-top: 2px; color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 16px; font-family: var(--ds-font-family-code, ui-monospace, SFMono-Regular, Menlo, monospace); overflow-wrap: anywhere; }
+.sm-import-target { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.sm-import-target-label { color: var(--dsw-alias-label-secondary); font-size: 11.5px; }
+.sm-import-select { box-sizing: border-box; height: 28px; min-width: 160px; max-width: 320px; padding: 0 8px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 6px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); font: inherit; font-size: 12px; }
+.sm-import-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; }
+.sm-import-check { display: inline-flex; align-items: center; gap: 6px; color: var(--dsw-alias-label-secondary); font-size: 12px; cursor: pointer; }
+.sm-import-count { color: var(--dsw-alias-label-secondary); font-size: 11.5px; }
+.sm-import-sessions { display: flex; flex-direction: column; gap: 2px; max-height: 260px; overflow: auto; margin-top: 6px; }
+.sm-import-session { display: flex; align-items: center; gap: 8px; padding: 3px 2px; cursor: pointer; }
+.sm-import-session-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
+.sm-import-session-meta { flex: none; color: var(--dsw-alias-label-secondary); font-size: 11px; white-space: nowrap; }
+.sm-import-existing { flex: none; color: var(--dsw-alias-label-tertiary); font-size: 11px; }
+.sm-import-error { margin: 12px 2px 0; color: var(--sm-danger-text); font-size: 12px; line-height: 18px; overflow-wrap: anywhere; }
+.sm-import-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 16px; }
+.sm-import-footer-actions { display: flex; gap: 8px; }
+.sm-import-result { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; font-size: 12.5px; line-height: 18px; }
+.sm-import-result-line { color: var(--dsw-alias-label-secondary); }
+.sm-import-warning { color: var(--dsw-alias-label-tertiary); font-size: 11.5px; line-height: 16px; overflow-wrap: anywhere; }
 .sm-export-error { margin: 12px 2px 0; color: var(--sm-danger-text); font-size: 12px; line-height: 18px; }
 @media (hover: hover) {
   .sm-row:hover { background: var(--dsw-alias-interactive-bg-hover-solid); }
@@ -973,6 +1081,39 @@ window.__ModuleLoader__.load({
       }
     }
 
+    async function pickImportZipFile() {
+      if (typeof window.showOpenFilePicker === 'function') {
+        try {
+          const [handle] = await window.showOpenFilePicker({
+            types: [{ description: 'ZIP', accept: { 'application/zip': ['.zip'] } }],
+          })
+          return await handle.getFile()
+        } catch (error) {
+          if (error?.name === 'AbortError') return null
+          throw error
+        }
+      }
+      return await new Promise(resolve => {
+        const input = document.createElement('input')
+        input.type = 'file'
+        input.accept = '.zip,application/zip'
+        input.style.display = 'none'
+        document.body.append(input)
+        input.addEventListener('change', () => {
+          const file = input.files && input.files.length > 0 ? input.files[0] : null
+          input.remove()
+          resolve(file)
+        }, { once: true })
+        input.click()
+      })
+    }
+
+    function importBaseName(value) {
+      if (typeof value !== 'string') return ''
+      const parts = value.split(/[\\/]/u).filter(Boolean)
+      return parts.length > 0 ? parts[parts.length - 1] : ''
+    }
+
     function readExportMeta(response) {
       const numberHeader = name => {
         const value = response.headers.get(name)
@@ -1025,6 +1166,15 @@ window.__ModuleLoader__.load({
       const [exportPassword, setExportPassword] = React.useState('')
       const [exportPasswordConfirm, setExportPasswordConfirm] = React.useState('')
       const [exportError, setExportError] = React.useState(null)
+      const [importStage, setImportStage] = React.useState(null)
+      const [importBusy, setImportBusy] = React.useState(false)
+      const [importError, setImportError] = React.useState(null)
+      const [importToken, setImportToken] = React.useState(null)
+      const [importPreview, setImportPreview] = React.useState(null)
+      const [importPassword, setImportPassword] = React.useState('')
+      const [importMappings, setImportMappings] = React.useState({})
+      const [importSelected, setImportSelected] = React.useState({})
+      const [importResult, setImportResult] = React.useState(null)
       const [purgeOpen, setPurgeOpen] = React.useState(false)
       const [purgeText, setPurgeText] = React.useState('')
       const [purgeTargets, setPurgeTargets] = React.useState([])
@@ -1086,6 +1236,15 @@ window.__ModuleLoader__.load({
         window.addEventListener('keydown', onKey)
         return () => { window.removeEventListener('keydown', onKey) }
       }, [exportOpen, exportBusy])
+
+      React.useEffect(() => {
+        if (importStage === null) return undefined
+        const onKey = (event) => {
+          if (event.key === 'Escape') closeImportDialog()
+        }
+        window.addEventListener('keydown', onKey)
+        return () => { window.removeEventListener('keydown', onKey) }
+      }, [importStage, importBusy])
 
       React.useEffect(() => {
         if (detail === null) return undefined
@@ -1335,6 +1494,238 @@ window.__ModuleLoader__.load({
         }
       }
 
+      function resetImportState() {
+        setImportStage(null)
+        setImportBusy(false)
+        setImportError(null)
+        setImportToken(null)
+        setImportPreview(null)
+        setImportPassword('')
+        setImportMappings({})
+        setImportSelected({})
+        setImportResult(null)
+      }
+
+      function openImportDialog() {
+        resetImportState()
+        setImportStage('source')
+      }
+
+      async function cancelImportTokenQuietly(token) {
+        if (typeof token !== 'string' || token === '') return
+        try {
+          await fetchJson('/session-manager/import/cancel', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ token }),
+          })
+        } catch { /* ignore cancellation failures */ }
+      }
+
+      function closeImportDialog() {
+        if (importBusy) return
+        if (typeof importToken === 'string') void cancelImportTokenQuietly(importToken)
+        resetImportState()
+      }
+
+      function defaultImportMappings(preview) {
+        const mappings = {}
+        const workspaces = Array.isArray(preview?.current?.workspaces) ? preview.current.workspaces : []
+        const defaultId = typeof preview?.current?.defaultWorkspaceId === 'string' ? preview.current.defaultWorkspaceId : ''
+        for (const group of preview?.groups || []) {
+          if (!Array.isArray(group.sessions) || group.sessions.length === 0) continue
+          const source = group.sourceWorkspace || {}
+          const sourceTitle = typeof source.title === 'string' ? source.title : ''
+          const sourceBase = importBaseName(source.path || '')
+          let target = ''
+          const defaultWorkspace = defaultId === '' ? undefined : workspaces.find(item => item.id === defaultId)
+          if (defaultWorkspace !== undefined && (sourceTitle === defaultWorkspace.title || (sourceBase !== '' && importBaseName(defaultWorkspace.path) === sourceBase))) {
+            target = defaultWorkspace.id
+          }
+          if (target === '') {
+            const candidates = workspaces.filter(item => item.title === sourceTitle)
+            if (candidates.length > 0) target = candidates[0].id
+          }
+          if (target !== '') mappings[group.key] = target
+        }
+        return mappings
+      }
+
+      function defaultImportSelected(preview) {
+        const selected = {}
+        for (const group of preview?.groups || []) {
+          selected[group.key] = (Array.isArray(group.sessions) ? group.sessions : [])
+            .filter(session => session.exists !== true)
+            .map(session => session.id)
+        }
+        return selected
+      }
+
+      async function inspectImportSource(request, password) {
+        setImportBusy(true)
+        setImportError(null)
+        try {
+          const payload = { ...request }
+          if (typeof password === 'string' && password !== '') payload.password = password
+          const data = await fetchJson('/session-manager/import/inspect', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(payload),
+          })
+          const groups = Array.isArray(data.groups) ? data.groups : []
+          if (groups.every(group => !Array.isArray(group.sessions) || group.sessions.length === 0)) {
+            if (request.kind === 'zip' && typeof request.token === 'string') setImportToken(request.token)
+            setImportStage('source')
+            setImportError(t('import.noSessions'))
+            return
+          }
+          const preview = { ...data, groups }
+          setImportPreview(preview)
+          setImportMappings(defaultImportMappings(preview))
+          setImportSelected(defaultImportSelected(preview))
+          setImportStage('preview')
+          if (request.kind === 'zip' && typeof request.token === 'string') setImportToken(request.token)
+        } catch (failure) {
+          const code = failure?.code
+          if (code === 'import-password-required' || code === 'import-password-incorrect') {
+            if (request.kind === 'zip' && typeof request.token === 'string') setImportToken(request.token)
+            setImportStage('password')
+            setImportError(describeError(failure))
+          } else {
+            setImportStage('source')
+            setImportError(describeError(failure))
+          }
+        } finally {
+          setImportBusy(false)
+        }
+      }
+
+      async function chooseImportZip() {
+        if (importBusy) return
+        setImportError(null)
+        let file
+        try {
+          file = await pickImportZipFile()
+        } catch (error) {
+          setImportError(describeError(error))
+          return
+        }
+        if (file === null) return
+        setImportBusy(true)
+        try {
+          const uploaded = await fetchJson('/session-manager/import/upload', {
+            method: 'POST',
+            headers: { 'content-type': 'application/zip' },
+            body: file,
+          })
+          setImportBusy(false)
+          await inspectImportSource({ kind: 'zip', token: uploaded.token })
+        } catch (failure) {
+          setImportBusy(false)
+          setImportError(describeError(failure))
+        }
+      }
+
+      async function chooseImportFolder() {
+        if (importBusy) return
+        setImportError(null)
+        let path
+        try {
+          path = await ctx.uiWorkspace.pickDirectory()
+        } catch (error) {
+          setImportError(describeError(error))
+          return
+        }
+        if (path === null || path === undefined) return
+        await inspectImportSource({ kind: 'folder', path })
+      }
+
+      async function submitImportPassword() {
+        if (importBusy || typeof importToken !== 'string') return
+        await inspectImportSource({ kind: 'zip', token: importToken }, importPassword)
+      }
+
+      async function chooseImportDirectory(groupKey) {
+        if (importBusy || importPreview === null) return
+        setImportError(null)
+        let path
+        try {
+          path = await ctx.uiWorkspace.pickDirectory()
+        } catch (error) {
+          setImportError(describeError(error))
+          return
+        }
+        if (path === null || path === undefined) return
+        const normalized = String(path).replace(/[\\/]+$/u, '')
+        const workspaces = Array.isArray(importPreview.current?.workspaces) ? importPreview.current.workspaces : []
+        const group = importPreview.groups.find(item => item.key === groupKey)
+        try {
+          let target = workspaces.find(item => String(item.path || '').replace(/[\\/]+$/u, '') === normalized)
+          if (target === undefined) {
+            const created = await ctx.workspaces.create({ path })
+            const workspaceId = String(created.workspaceId)
+            const agentTitle = group?.sourceWorkspace?.title || importBaseName(path) || path
+            const title = workspaces.some(item => item.title === agentTitle) ? (importBaseName(path) || agentTitle) : agentTitle
+            if (title !== created.title) {
+              try { await ctx.workspaces.rename(workspaceId, title) } catch { /* keep the created title */ }
+            }
+            target = { id: workspaceId, title, path: created.path || path, isDefault: false }
+            setImportPreview(previous => previous === null ? previous : { ...previous, current: { ...previous.current, workspaces: [...workspaces, target] } })
+          }
+          setImportMappings(previous => ({ ...previous, [groupKey]: target.id }))
+        } catch (failure) {
+          setImportError(describeError(failure))
+        }
+      }
+
+      function toggleImportSession(groupKey, id, checked) {
+        setImportSelected(previous => {
+          const current = Array.isArray(previous[groupKey]) ? previous[groupKey] : []
+          const next = checked ? [...new Set([...current, id])] : current.filter(item => item !== id)
+          return { ...previous, [groupKey]: next }
+        })
+      }
+
+      function toggleImportGroup(groupKey, checked) {
+        const group = importPreview?.groups.find(item => item.key === groupKey)
+        if (group === undefined) return
+        const ids = (Array.isArray(group.sessions) ? group.sessions : [])
+          .filter(session => session.exists !== true)
+          .map(session => session.id)
+        setImportSelected(previous => ({ ...previous, [groupKey]: checked ? ids : [] }))
+      }
+
+      async function runImport() {
+        if (!canImport || importPreview === null) return
+        setImportBusy(true)
+        setImportError(null)
+        try {
+          const selections = importPreview.groups
+            .filter(group => (importSelected[group.key] || []).length > 0)
+            .map(group => ({
+              groupKey: group.key,
+              workspaceId: importMappings[group.key] || '',
+              sessionIds: importSelected[group.key],
+            }))
+          const result = await fetchJson('/session-manager/import/apply', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ token: importPreview.token, selections }),
+          })
+          setImportResult(result)
+          setImportPreview(null)
+          setImportToken(null)
+          setImportStage('result')
+          try { await ctx.sessions.refresh() } catch { /* the panel refresh below still runs */ }
+          await refreshWorkspace()
+          await load()
+        } catch (failure) {
+          setImportError(describeError(failure))
+        } finally {
+          setImportBusy(false)
+        }
+      }
+
       function openPurgeDialog() {
         if (selectedVisibleIds.length === 0) return
         setPurgeTargets(selectedVisibleIds)
@@ -1474,6 +1865,13 @@ window.__ModuleLoader__.load({
       const visibleIds = new Set(visibleSessions.map(session => session.id))
       const selectedVisibleIds = [...selectedIds].filter(id => visibleIds.has(id))
       const selectedCount = selectedVisibleIds.length
+      const importPreviewGroups = importPreview === null ? [] : importPreview.groups.filter(group => Array.isArray(group.sessions) && group.sessions.length > 0)
+      const importSelections = importPreviewGroups
+        .filter(group => (importSelected[group.key] || []).length > 0)
+        .map(group => ({ groupKey: group.key, workspaceId: importMappings[group.key] || '', sessionIds: importSelected[group.key] }))
+      const importSelectedTotal = importSelections.reduce((sum, selection) => sum + selection.sessionIds.length, 0)
+      const importMissingTarget = importSelections.some(selection => selection.workspaceId === '')
+      const canImport = importStage === 'preview' && importSelectedTotal > 0 && !importMissingTarget && !importBusy
 
       function groupHeader(group, key, collapsed) {
         return h('tr', { className: 'sm-group', key },
@@ -1780,6 +2178,13 @@ window.__ModuleLoader__.load({
               h('button', {
                 type: 'button',
                 className: 'sm-btn',
+                disabled: loading || busyId !== null || bulkBusy || exportBusy || importBusy,
+                title: t('action.import'),
+                onClick: openImportDialog,
+              }, t('action.import')),
+              h('button', {
+                type: 'button',
+                className: 'sm-btn',
                 disabled: selectedCount === 0 || bulkBusy || exportBusy || busyId !== null || loading,
                 'aria-busy': exportBusy ? 'true' : undefined,
                 title: t('action.export'),
@@ -1832,6 +2237,122 @@ window.__ModuleLoader__.load({
               disabled: purgeText !== 'DELETE' || bulkBusy,
               onClick: confirmPurge,
             }, t('action.confirm'))))) : null,
+        importStage === 'source' || importStage === 'password' ? h('div', { className: 'sm-modal-backdrop', role: 'presentation' },
+          h('div', { className: 'sm-modal', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'sm-import-title' },
+            h('h2', { id: 'sm-import-title', className: 'sm-modal-title' }, t(importStage === 'password' ? 'import.passwordTitle' : 'import.title')),
+            importStage === 'source'
+              ? h(React.Fragment, null,
+                h('p', { className: 'sm-modal-text' }, t('import.sourceHint')),
+                h('div', { className: 'sm-import-section', style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } },
+                  h('button', { type: 'button', className: 'sm-btn sm-btn--primary', disabled: importBusy || loading, onClick: () => { void chooseImportZip() } }, t('import.chooseZip')),
+                  h('button', { type: 'button', className: 'sm-btn', disabled: importBusy || loading, onClick: () => { void chooseImportFolder() } }, t('import.chooseFolder'))))
+              : h(React.Fragment, null,
+                h('p', { className: 'sm-modal-text' }, t('import.passwordHint')),
+                h('label', { className: 'sm-modal-label', htmlFor: 'sm-import-password' }, t('export.password')),
+                h('input', {
+                  id: 'sm-import-password',
+                  className: 'sm-modal-input',
+                  type: 'password',
+                  value: importPassword,
+                  autoComplete: 'current-password',
+                  disabled: importBusy,
+                  onChange: event => { setImportPassword(event.target.value) },
+                  onKeyDown: event => { if (event.key === 'Enter') void submitImportPassword() },
+                })),
+            importBusy ? h('p', { className: 'sm-import-count' }, t('import.importing')) : null,
+            importError !== null ? h('p', { className: 'sm-import-error', role: 'alert' }, importError) : null,
+            h('div', { className: 'sm-modal-footer' },
+              h('button', { type: 'button', className: 'sm-btn', disabled: importBusy, onClick: closeImportDialog }, t('action.cancel')),
+              importStage === 'password'
+                ? h('button', { type: 'button', className: 'sm-btn sm-btn--primary', disabled: importBusy || importPassword === '', onClick: () => { void submitImportPassword() } }, t('import.unlock'))
+                : null)))
+        : null,
+        importStage === 'preview' && importPreview !== null ? h('div', { className: 'sm-modal-backdrop', role: 'presentation' },
+          h('div', { className: 'sm-modal sm-modal--import', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'sm-import-preview-title' },
+            h('h2', { id: 'sm-import-preview-title', className: 'sm-modal-title' }, t('import.previewTitle')),
+            h('p', { className: 'sm-modal-text' }, t('import.previewHint')),
+            h('div', { className: 'sm-import-section' }, importPreviewGroups.map(group => {
+              const selectedForGroup = importSelected[group.key] || []
+              const selectable = group.sessions.filter(session => session.exists !== true)
+              const allSelected = selectable.length > 0 && selectable.every(session => selectedForGroup.includes(session.id))
+              return h('div', { className: 'sm-import-group', key: group.key },
+                h('div', { className: 'sm-import-group-head' },
+                  h('div', { className: 'sm-import-source' },
+                    h('div', { className: 'sm-import-source-title' }, group.sourceWorkspace?.title || t('workspace.unknown')),
+                    h('div', { className: 'sm-import-source-path' }, group.sourceWorkspace?.path || '—')),
+                  h('div', { className: 'sm-import-target' },
+                    h('span', { className: 'sm-import-target-label' }, t('import.targetWorkspace')),
+                    h('select', {
+                      className: 'sm-import-select',
+                      value: importMappings[group.key] || '',
+                      disabled: importBusy,
+                      onChange: event => { const value = event.target.value; setImportMappings(previous => ({ ...previous, [group.key]: value })) },
+                    },
+                    h('option', { value: '' }, t('import.selectWorkspace')),
+                    (importPreview.current?.workspaces || []).map(workspace => h('option', { key: workspace.id, value: workspace.id }, `${workspace.title} — ${workspace.path}`))),
+                    h('button', { type: 'button', className: 'sm-btn', disabled: importBusy, onClick: () => { void chooseImportDirectory(group.key) } }, t('import.chooseDirectory')))),
+                h('div', { className: 'sm-import-actions' },
+                  h('label', { className: 'sm-import-check' },
+                    h('input', {
+                      type: 'checkbox',
+                      className: 'sm-checkbox',
+                      checked: allSelected,
+                      disabled: importBusy || selectable.length === 0,
+                      onChange: event => { toggleImportGroup(group.key, event.target.checked) },
+                    }),
+                    t('import.selectAll')),
+                  h('span', { className: 'sm-import-count' }, t('import.selectedCount', { count: selectedForGroup.length }))),
+                h('div', { className: 'sm-import-sessions' }, group.sessions.map(session => h('label', { className: 'sm-import-session', key: session.id },
+                  h('input', {
+                    type: 'checkbox',
+                    className: 'sm-checkbox',
+                    checked: session.exists !== true && selectedForGroup.includes(session.id),
+                    disabled: importBusy || session.exists === true,
+                    onChange: event => { toggleImportSession(group.key, session.id, event.target.checked) },
+                  }),
+                  h('span', { className: 'sm-import-session-title', title: session.title || t('untitled') }, session.title || t('untitled')),
+                  h('span', { className: 'sm-import-session-meta' }, `${formatTime(session.createdAt)} · ${formatBytes(session.sizeBytes)} · ${session.eventCount}`),
+                  session.exists === true ? h('span', { className: 'sm-import-existing' }, t('import.existing')) : null))))
+            })),
+            importError !== null ? h('p', { className: 'sm-import-error', role: 'alert' }, importError) : null,
+            importMissingTarget ? h('p', { className: 'sm-import-error' }, t('import.requiredHint')) : null,
+            h('div', { className: 'sm-import-footer' },
+              h('span', { className: 'sm-import-count' }, t('import.selectedCount', { count: importSelectedTotal })),
+              h('div', { className: 'sm-import-footer-actions' },
+                h('button', { type: 'button', className: 'sm-btn', disabled: importBusy, onClick: closeImportDialog }, t('action.cancel')),
+                h('button', {
+                  type: 'button',
+                  className: 'sm-btn sm-btn--primary',
+                  disabled: !canImport,
+                  'aria-busy': importBusy ? 'true' : undefined,
+                  onClick: () => { void runImport() },
+                }, importBusy
+                  ? h(React.Fragment, null,
+                    h('span', { className: 'sm-spinner', 'aria-hidden': true }),
+                    t('import.importing'))
+                  : t('import.apply', { count: importSelectedTotal }))))))
+        : null,
+        importStage === 'result' && importResult !== null ? h('div', { className: 'sm-modal-backdrop', role: 'presentation' },
+          h('div', { className: 'sm-modal sm-modal--import', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'sm-import-result-title' },
+            h('h2', { id: 'sm-import-result-title', className: 'sm-modal-title' }, t('import.resultTitle')),
+            h('div', { className: 'sm-import-result' },
+              h('div', { className: 'sm-import-result-line' }, t('import.resultImported', { count: Array.isArray(importResult.imported) ? importResult.imported.length : 0 })),
+              Array.isArray(importResult.failed) && importResult.failed.length > 0
+                ? h('div', { className: 'sm-import-result-line' }, t('import.resultFailed', { count: importResult.failed.length }))
+                : null,
+              h('div', { className: 'sm-import-result-line' }, t('import.resultFiles', importResult.files || { restored: 0, replaced: 0, backedUp: 0, skipped: 0 })),
+              h('div', { className: 'sm-import-result-line' }, t('import.resultAttachments', importResult.attachments || { restored: 0, reused: 0 })),
+              importResult.files && importResult.files.externalRestored > 0
+                ? h('div', { className: 'sm-import-result-line' }, t('import.resultExternal', { count: importResult.files.externalRestored }))
+                : null,
+              Array.isArray(importResult.warnings) && importResult.warnings.length > 0
+                ? h('div', { className: 'sm-import-warning' }, t('import.resultWarnings', { count: importResult.warnings.length }))
+                : null,
+              ...(Array.isArray(importResult.failed) ? importResult.failed.slice(0, 10) : []).map(item => h('div', { className: 'sm-import-warning', key: `failed:${item.id}` }, `${item.id}: ${item.message || item.code}`)),
+              ...(Array.isArray(importResult.warnings) ? importResult.warnings.slice(0, 10) : []).map((item, index) => h('div', { className: 'sm-import-warning', key: `warning:${index}` }, item.message || item.code))),
+            h('div', { className: 'sm-modal-footer' },
+              h('button', { type: 'button', className: 'sm-btn sm-btn--primary', onClick: closeImportDialog }, t('import.done')))))
+        : null,
         exportOpen ? h('div', { className: 'sm-modal-backdrop', role: 'presentation' },
           h('div', {
             className: 'sm-modal',
@@ -1959,7 +2480,7 @@ window.__ModuleLoader__.load({
     const ManagerContext = React.createContext(null)
 
     return {
-      inject: ['slots', 'locale', 'sessions', 'workspaces', 'remote', 'remote.session'],
+      inject: ['slots', 'locale', 'sessions', 'workspaces', 'uiWorkspace', 'remote', 'remote.session'],
       apply(ctx) {
         const t = ctx.locale.bind(NS)
         for (const [localeId, dict] of Object.entries(DICTS)) {

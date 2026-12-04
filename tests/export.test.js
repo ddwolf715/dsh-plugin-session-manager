@@ -105,7 +105,7 @@ test('manifest v2 carries workspace index, options, file roles, and skipped reco
   assert.equal(manifest.format, 'dsh-session-export')
   assert.equal(manifest.version, 1)
   assert.equal(manifest.exportedAt, '2026-12-04T07:30:00.000Z')
-  assert.deepEqual(manifest.generator, { name: '@local/session-manager', version: '1.2.0' })
+  assert.deepEqual(manifest.generator, { name: '@local/session-manager', version: '1.3.0' })
   assert.deepEqual(manifest.options, { includeArtifacts: true, encrypted: true, encryption: 'zipcrypto' })
   assert.deepEqual(manifest.workspaces, [{ id: 'ws-1', title: '应用', path: '/work/app', directoryExists: true }])
   const session = manifest.sessions[0]
