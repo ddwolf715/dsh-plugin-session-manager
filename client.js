@@ -717,6 +717,34 @@ window.__ModuleLoader__.load({
         h('path', { d: 'M6.6 7v4.2M9.4 7v4.2', fill: 'none', stroke: 'currentColor', strokeWidth: 1.2, strokeLinecap: 'round' }))
     }
 
+    function archiveIcon() {
+      return h('svg', { viewBox: '0 0 16 16', width: 14, height: 14, 'aria-hidden': true, focusable: 'false', fill: 'none' },
+        h('path', {
+          d: 'M13.5 2.5H2.5C1.94772 2.5 1.5 2.94772 1.5 3.5V4.5C1.5 5.05228 1.94772 5.5 2.5 5.5H13.5C14.0523 5.5 14.5 5.05228 14.5 4.5V3.5C14.5 2.94772 14.0523 2.5 13.5 2.5Z',
+          stroke: 'currentColor', strokeWidth: 1.2, vectorEffect: 'non-scaling-stroke',
+        }),
+        h('path', {
+          d: 'M2.5 5.5V13.5C2.5 13.7652 2.60536 14.0196 2.79289 14.2071C2.98043 14.3946 3.23478 14.5 3.5 14.5H12.5C12.7652 14.5 13.0196 14.3946 13.2071 14.2071C13.3946 14.0196 13.5 13.7652 13.5 13.5V5.5',
+          stroke: 'currentColor', strokeWidth: 1.2, vectorEffect: 'non-scaling-stroke',
+        }),
+        h('path', {
+          d: 'M6.5 9.5H9.5',
+          stroke: 'currentColor', strokeWidth: 1.2, vectorEffect: 'non-scaling-stroke',
+        }))
+    }
+
+    function detailIcon() {
+      return h('svg', { viewBox: '0 0 16 16', width: 14, height: 14, 'aria-hidden': true, focusable: 'false', fill: 'none' },
+        h('path', {
+          d: 'M1.5 8C3.36 4.41 5.52 2.63 8 2.63C10.48 2.63 12.64 4.41 14.5 8C12.64 11.59 10.48 13.37 8 13.37C5.52 13.37 3.36 11.59 1.5 8Z',
+          stroke: 'currentColor', strokeWidth: 1.2, vectorEffect: 'non-scaling-stroke',
+        }),
+        h('circle', {
+          cx: 8, cy: 8, r: 2.25,
+          stroke: 'currentColor', strokeWidth: 1.2, vectorEffect: 'non-scaling-stroke',
+        }))
+    }
+
     function backIcon() {
       return h('svg', { viewBox: '0 0 16 16', width: 13, height: 13, 'aria-hidden': true, focusable: 'false' },
         h('path', { d: 'M10.8 3.3 5.9 8l4.9 4.7', fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round' }))
@@ -1290,31 +1318,32 @@ window.__ModuleLoader__.load({
           h('td', { className: 'sm-cell sm-actions' },
             h('button', {
               type: 'button',
-              className: 'sm-btn sm-btn--detail',
+              className: 'sm-btn sm-btn--detail sm-action-icon-btn',
               disabled,
               title: t('action.detail'),
+              'aria-label': t('action.detail'),
               onClick: () => { openDetail(group, session) },
-            }, t('action.detail')),
+            }, detailIcon()),
             h('button', {
               type: 'button',
-              className: `sm-btn${session.archived ? ' sm-btn--success' : ' sm-btn--primary'}`,
+              className: `sm-btn sm-action-icon-btn${session.archived ? ' sm-btn--success' : ' sm-btn--primary'}`,
               disabled,
               title: session.archived ? t('action.unarchive') : t('action.archive'),
               'aria-label': session.archived ? t('action.unarchive') : t('action.archive'),
               onClick: () => { void toggleArchive(session) },
             }, busy && (busyAction === 'archive' || busyAction === 'unarchive')
               ? h('span', { className: 'sm-spinner', 'aria-hidden': true })
-              : (session.archived ? t('action.unarchive') : t('action.archive'))),
+              : archiveIcon()),
             h('button', {
               type: 'button',
-              className: 'sm-btn sm-btn--danger',
+              className: 'sm-btn sm-btn--danger sm-action-icon-btn',
               disabled,
-              title: t('action.delete'),
-              'aria-label': t('action.delete'),
+              title: t('menu.moveToTrash'),
+              'aria-label': t('menu.moveToTrash'),
               onClick: () => { void mutate(session.id, 'trash', () => t('notice.deleted')) },
             }, busy && busyAction === 'trash'
               ? h('span', { className: 'sm-spinner', 'aria-hidden': true })
-              : t('action.delete'))))
+              : trashIcon())))
       }
 
       function trashRow(session, group) {
