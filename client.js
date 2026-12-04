@@ -96,8 +96,8 @@ window.__ModuleLoader__.load({
         'notice.bulkDeleted': '已将会话移入回收站，共 {count} 个。',
         'notice.bulkRestored': '已还原 {count} 个会话。',
         'notice.bulkPurged': '已彻底删除 {count} 个会话。',
-        'menu.deleteSession': '删除会话',
-        'menu.deleteFailed': '无法删除会话。',
+        'menu.moveToTrash': '移入回收站',
+        'menu.moveToTrashFailed': '无法将会话移入回收站。',
         'notice.archived': '会话已归档。',
         'notice.unarchived': '会话已取消归档。',
         'error.bulkPartial': '成功 {ok} 个，失败 {failed} 个：{message}',
@@ -186,8 +186,8 @@ window.__ModuleLoader__.load({
         'notice.bulkDeleted': 'Moved {count} sessions to the trash.',
         'notice.bulkRestored': 'Restored {count} sessions.',
         'notice.bulkPurged': 'Permanently deleted {count} sessions.',
-        'menu.deleteSession': 'Delete session',
-        'menu.deleteFailed': 'Could not delete the session.',
+        'menu.moveToTrash': 'Move to trash',
+        'menu.moveToTrashFailed': 'Could not move the session to the trash.',
         'notice.archived': 'Session archived.',
         'notice.unarchived': 'Session unarchived.',
         'error.bulkPartial': '{ok} succeeded, {failed} failed: {message}',
@@ -1802,16 +1802,17 @@ window.__ModuleLoader__.load({
 
         if (ctx.contextMenus !== undefined) {
           ctx.effect(() => ctx.contextMenus.register({
-            id: 'session-manager.delete',
+            id: 'session-manager.move-to-trash',
             target: 'session',
-            order: 310,
+            order: 610,
             observe: () => [ctx.locale],
             resolve: target => [{
-              id: 'delete',
-              label: t('menu.deleteSession'),
+              id: 'moveToTrash',
+              label: t('menu.moveToTrash'),
               icon: { key: 'session-manager.trash' },
               danger: true,
-              failureLabel: t('menu.deleteFailed'),
+              afterContent: true,
+              failureLabel: t('menu.moveToTrashFailed'),
               run: async () => {
                 try {
                   await deleteSessionToTrash(target.sessionId)
