@@ -2746,23 +2746,53 @@ async function importOneSession(ctx, tokenEntry, item, workspacePaths, externalP
     await removeImportedSession(ctx, session.id)
     throw error instanceof ActionError ? error : new ActionError('import-session-failed', error instanceof Error ? error.message : String(error), 500)
   }
-  await workspace.attachSession(session.id)
-  if (session.archived) await ctx.workspaceRegistry.archiveSession(session.id).catch(() => {})
-  if (session.pinned) await ctx.workspaceRegistry.pinSession(session.id).catch(() => {})
-  const artifacts = session.files.filter(file => file.role === 'artifact')
-  if (artifacts.length > 0) {
-    const snapshot = await ctx.sessionPersistence.stat(session.id)
-    if (snapshot?.location?.path !== undefined) {
-      const sessionDirectory = dirname(snapshot.location.path)
-      for (const artifact of artifacts) {
-        const prefix = `sessions/${session.id}/artifacts/`
-        if (!artifact.path.startsWith(prefix)) continue
-        const relativePath = importRelativePath(artifact.path.slice(prefix.length))
-        const target = join(sessionDirectory, 'artifacts', relativePath)
-        await mkdir(dirname(target), { recursive: true })
-        await writeFile(target, await readPackageFile(tokenEntry, artifact.path))
+  let attachedWorkspace = workspace
+  try {
+    // Refresh the stored-session catalog so attachSession can read the just-written header.
+    try { await ctx.sessionPersistence.list() } catch { /* best effort */ }
+    if (typeof ctx.workspaceRegistry.get === 'function') {
+      const fresh = ctx.workspaceRegistry.get(String(workspace.id))
+      if (fresh !== undefined) attachedWorkspace = fresh
+    }
+    const isAttached = () => ctx.workspaceRegistry.list().some(candidate =>
+      String(candidate.id) === String(workspace.id)
+      && Array.isArray(candidate.sessionIds)
+      && candidate.sessionIds.includes(session.id))
+    await attachedWorkspace.attachSession(session.id)
+    if (!isAttached()) {
+      await new Promise(resolve => setTimeout(resolve, 50))
+      if (typeof ctx.workspaceRegistry.get === 'function') {
+        const retry = ctx.workspaceRegistry.get(String(workspace.id))
+        if (retry !== undefined) {
+          attachedWorkspace = retry
+          await retry.attachSession(session.id)
+        }
+      }
+      if (!isAttached()) {
+        throw new ActionError('import-attach-failed', `The session could not be attached to the target workspace: ${workspace.path}`, 500)
       }
     }
+    if (session.archived) await ctx.workspaceRegistry.archiveSession(session.id).catch(() => {})
+    if (session.pinned) await ctx.workspaceRegistry.pinSession(session.id).catch(() => {})
+    const artifacts = session.files.filter(file => file.role === 'artifact')
+    if (artifacts.length > 0) {
+      const snapshot = await ctx.sessionPersistence.stat(session.id)
+      if (snapshot?.location?.path !== undefined) {
+        const sessionDirectory = dirname(snapshot.location.path)
+        for (const artifact of artifacts) {
+          const prefix = `sessions/${session.id}/artifacts/`
+          if (!artifact.path.startsWith(prefix)) continue
+          const relativePath = importRelativePath(artifact.path.slice(prefix.length))
+          const target = join(sessionDirectory, 'artifacts', relativePath)
+          await mkdir(dirname(target), { recursive: true })
+          await writeFile(target, await readPackageFile(tokenEntry, artifact.path))
+        }
+      }
+    }
+  } catch (error) {
+    if (typeof attachedWorkspace.detachSession === 'function') await attachedWorkspace.detachSession(session.id).catch(() => {})
+    await removeImportedSession(ctx, session.id)
+    throw error instanceof ActionError ? error : new ActionError('import-attach-failed', error instanceof Error ? error.message : String(error), 500)
   }
 }
 

@@ -90,8 +90,15 @@ async function createFixtureServer(workspacePaths) {
     id: `ws-target-${index + 1}`,
     title: `目标工作区${index + 1}`,
     path,
+    sessionIds: [],
     status: async () => 'ok',
-    attachSession: async id => { state.attached.push(id) },
+    async attachSession(id) {
+      state.attached.push(id)
+      if (!this.sessionIds.includes(id)) this.sessionIds = [id, ...this.sessionIds]
+    },
+    async detachSession(id) {
+      this.sessionIds = this.sessionIds.filter(candidate => candidate !== id)
+    },
   }))
   let handler
   const ctx = {
@@ -108,11 +115,14 @@ async function createFixtureServer(workspacePaths) {
     },
     sessionPersistence: {
       async stat(id) {
-        if (state.existingIds.has(id) || state.sessions.has(id)) {
-          const record = state.sessions.get(id)
-          return { header: record?.header || { id }, location: { path: join(sessionsRoot, id, 'session.log') }, sizeBytes: 0 }
+        if (state.existingIds.has(id)) {
+          return { header: { id }, location: { path: join(sessionsRoot, id, 'session.log') }, sizeBytes: 0 }
         }
-        return undefined
+        const directoryExists = await stat(join(sessionsRoot, id)).then(() => true, () => false)
+        if (!directoryExists) return undefined
+        const record = state.sessions.get(id)
+        if (record === undefined) return undefined
+        return { header: record.header, location: { path: join(sessionsRoot, id, 'session.log') }, sizeBytes: 0 }
       },
       async create(header) {
         const id = String(header.id)
@@ -146,6 +156,7 @@ async function createFixtureServer(workspacePaths) {
     base,
     state,
     workspaces,
+    sessionsRoot,
     postJson,
     upload,
     async close() { await new Promise(resolve => server.close(resolve)) },
@@ -299,4 +310,40 @@ test('backs up conflicting workspace files before replacing them', async (t) => 
   const stamps = await readdir(backupRoot)
   assert.equal(stamps.length, 1)
   assert.deepEqual(await readFile(join(backupRoot, stamps[0], 'notes.md')), Buffer.from('# old local notes\n'))
+})
+test('reports attach failure and removes the created session', async (t) => {
+  const fixture = buildFixture()
+  const zipBuffer = await buildZip(fixture)
+  const targetPath = await makeWorkspace()
+  const fixtureServer = await createFixtureServer([targetPath])
+  t.after(() => fixtureServer.close())
+  fixtureServer.workspaces[0].attachSession = async () => { throw new Error('workspace attach failed') }
+  const uploaded = await fixtureServer.upload(zipBuffer)
+  const inspected = await fixtureServer.postJson('/session-manager/import/inspect', { kind: 'zip', token: uploaded.data.token })
+  const applied = await fixtureServer.postJson('/session-manager/import/apply', {
+    token: uploaded.data.token,
+    selections: [{ groupKey: inspected.data.groups[0].key, workspaceId: fixtureServer.workspaces[0].id, sessionIds: [fixture.sessionId] }],
+  })
+  assert.equal(applied.status, 200)
+  assert.equal(applied.data.imported.length, 0)
+  assert.equal(applied.data.failed[0].code, 'import-attach-failed')
+  const sessionDirectory = await stat(join(fixtureServer.sessionsRoot, fixture.sessionId)).then(() => 'exists', () => 'missing')
+  assert.equal(sessionDirectory, 'missing')
+})
+
+test('detects a silent attach drop and reports failure', async (t) => {
+  const fixture = buildFixture()
+  const zipBuffer = await buildZip(fixture)
+  const targetPath = await makeWorkspace()
+  const fixtureServer = await createFixtureServer([targetPath])
+  t.after(() => fixtureServer.close())
+  fixtureServer.workspaces[0].attachSession = async () => {}
+  const uploaded = await fixtureServer.upload(zipBuffer)
+  const inspected = await fixtureServer.postJson('/session-manager/import/inspect', { kind: 'zip', token: uploaded.data.token })
+  const applied = await fixtureServer.postJson('/session-manager/import/apply', {
+    token: uploaded.data.token,
+    selections: [{ groupKey: inspected.data.groups[0].key, workspaceId: fixtureServer.workspaces[0].id, sessionIds: [fixture.sessionId] }],
+  })
+  assert.equal(applied.data.imported.length, 0)
+  assert.equal(applied.data.failed[0].code, 'import-attach-failed')
 })

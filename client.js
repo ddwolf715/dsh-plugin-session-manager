@@ -72,6 +72,7 @@ window.__ModuleLoader__.load({
         'error.importWorkspaceUnknown': '目标工作区不可用，请重新选择。',
         'error.importTooLarge': '导入包超过大小限制。',
         'error.importEntryInvalid': '导入包内容不合法。',
+        'error.importAttachFailed': '会话已写入，但挂载到目标工作区失败。',
         'action.detail': '详情',
         'action.revealWorkspace': '打开工作区文件夹',
         'action.revealSession': '打开会话文件所在文件夹',
@@ -218,6 +219,7 @@ window.__ModuleLoader__.load({
         'error.importWorkspaceUnknown': 'The target workspace is unavailable. Choose it again.',
         'error.importTooLarge': 'The import package exceeds the size limit.',
         'error.importEntryInvalid': 'The import package contains invalid entries.',
+        'error.importAttachFailed': 'The session was written but could not be attached to the target workspace.',
         'action.detail': 'Info',
         'action.revealWorkspace': 'Open workspace folder',
         'action.revealSession': 'Show session file location',
@@ -331,6 +333,7 @@ window.__ModuleLoader__.load({
       'import-workspace-unknown': 'error.importWorkspaceUnknown',
       'import-too-large': 'error.importTooLarge',
       'import-entry-invalid': 'error.importEntryInvalid',
+      'import-attach-failed': 'error.importAttachFailed',
     }
 
     const CSS = `
