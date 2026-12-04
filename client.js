@@ -23,6 +23,9 @@ window.__ModuleLoader__.load({
         'action.back': '返回会话列表',
         'action.delete': '删除',
         'action.deleteCount': '删除 ({count})',
+        'action.export': '导出',
+        'action.exportCount': '导出 ({count})',
+        'action.exporting': '导出中…',
         'action.detail': '详情',
         'action.revealWorkspace': '打开工作区文件夹',
         'action.revealSession': '打开会话文件所在文件夹',
@@ -94,6 +97,10 @@ window.__ModuleLoader__.load({
         'purge.warning': '此操作不可逆。将彻底删除选中的 {count} 个会话，无法恢复。',
         'purge.instruction': '请输入 DELETE 以确认',
         'notice.bulkDeleted': '已将会话移入回收站，共 {count} 个。',
+        'notice.exported': '已导出 {count} 个会话。',
+        'error.exportEmpty': '没有可导出的会话。',
+        'error.exportTooLarge': '导出内容超过大小限制，无法导出。',
+        'error.badSessionId': '会话 ID 非法。',
         'notice.bulkRestored': '已还原 {count} 个会话。',
         'notice.bulkPurged': '已彻底删除 {count} 个会话。',
         'notice.archived': '会话已归档。',
@@ -111,6 +118,9 @@ window.__ModuleLoader__.load({
         'action.back': 'Back to sessions',
         'action.delete': 'Delete',
         'action.deleteCount': 'Delete ({count})',
+        'action.export': 'Export',
+        'action.exportCount': 'Export ({count})',
+        'action.exporting': 'Exporting…',
         'action.detail': 'Info',
         'action.revealWorkspace': 'Open workspace folder',
         'action.revealSession': 'Show session file location',
@@ -182,6 +192,10 @@ window.__ModuleLoader__.load({
         'purge.warning': 'This action is irreversible. {count} selected sessions will be permanently deleted.',
         'purge.instruction': 'Type DELETE to confirm',
         'notice.bulkDeleted': 'Moved {count} sessions to the trash.',
+        'notice.exported': 'Exported {count} sessions.',
+        'error.exportEmpty': 'No sessions were selected to export.',
+        'error.exportTooLarge': 'The export exceeds the size limit.',
+        'error.badSessionId': 'Invalid session id.',
         'notice.bulkRestored': 'Restored {count} sessions.',
         'notice.bulkPurged': 'Permanently deleted {count} sessions.',
         'notice.archived': 'Session archived.',
@@ -200,6 +214,9 @@ window.__ModuleLoader__.load({
       'trash-missing': 'error.trashMissing',
       'no-workspace': 'error.noWorkspace',
       'restore-target-exists': 'error.targetExists',
+      'export-empty': 'error.exportEmpty',
+      'export-too-large': 'error.exportTooLarge',
+      'bad-session-id': 'error.badSessionId',
     }
 
     const CSS = `
@@ -850,6 +867,30 @@ window.__ModuleLoader__.load({
       })
     }
 
+    function exportFileNameFromResponse(response) {
+      const disposition = response.headers.get('content-disposition') || ''
+      const match = /filename="([^"]+)"/u.exec(disposition) || /filename=([^;]+)/u.exec(disposition)
+      if (match !== null) {
+        const value = match[1].trim()
+        if (value !== '') return value.replace(/[\\/]/gu, '_')
+      }
+      const now = new Date()
+      const pad = number => String(number).padStart(2, '0')
+      return `session-export-${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}.zip`
+    }
+
+    function saveBlob(blob, fileName) {
+      const url = URL.createObjectURL(blob)
+      const anchor = document.createElement('a')
+      anchor.href = url
+      anchor.download = fileName
+      anchor.style.display = 'none'
+      document.body.append(anchor)
+      anchor.click()
+      anchor.remove()
+      window.setTimeout(() => { URL.revokeObjectURL(url) }, 1000)
+    }
+
     function Page() {
       const locale = React.useContext(LocaleContext)
       useLocaleRevision(locale)
@@ -880,6 +921,7 @@ window.__ModuleLoader__.load({
       })
       const [selectedIds, setSelectedIds] = React.useState(() => new Set())
       const [bulkBusy, setBulkBusy] = React.useState(false)
+      const [exportBusy, setExportBusy] = React.useState(false)
       const [purgeOpen, setPurgeOpen] = React.useState(false)
       const [purgeText, setPurgeText] = React.useState('')
       const [purgeTargets, setPurgeTargets] = React.useState([])
@@ -1094,6 +1136,41 @@ window.__ModuleLoader__.load({
         }
       }
 
+      async function exportSelected(ids) {
+        if (ids.length === 0) return
+        setExportBusy(true)
+        setError(null)
+        setNotice(null)
+        try {
+          const response = await fetch('/session-manager/export', {
+            method: 'POST',
+            cache: 'no-store',
+            credentials: 'same-origin',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ sessionIds: ids }),
+          })
+          const contentType = response.headers.get('content-type') || ''
+          if (!response.ok || contentType.includes('application/json')) {
+            let data = {}
+            try {
+              data = await response.json()
+            } catch {
+              data = {}
+            }
+            const failure = new Error(data.error || `Request failed (${response.status}).`)
+            if (data.code !== undefined) failure.code = data.code
+            throw failure
+          }
+          const blob = await response.blob()
+          saveBlob(blob, exportFileNameFromResponse(response))
+          setNotice(t('notice.exported', { count: ids.length }))
+        } catch (failure) {
+          setError(describeError(failure))
+        } finally {
+          setExportBusy(false)
+        }
+      }
+
       function openPurgeDialog() {
         if (selectedVisibleIds.length === 0) return
         setPurgeTargets(selectedVisibleIds)
@@ -1254,7 +1331,7 @@ window.__ModuleLoader__.load({
 
       function sessionRow(session, group) {
         const busy = busyId === session.id
-        const disabled = busy || bulkBusy
+        const disabled = busy || bulkBusy || exportBusy
         return h('tr', {
           className: `sm-row${selectedIds.has(session.id) ? ' sm-row--selected' : ''}`,
           key: session.id,
@@ -1268,7 +1345,7 @@ window.__ModuleLoader__.load({
               type: 'checkbox',
               className: 'sm-checkbox',
               checked: selectedIds.has(session.id),
-              disabled: bulkBusy,
+              disabled: bulkBusy || exportBusy,
               title: t('aria.selectSession'),
               'aria-label': `${t('aria.selectSession')}: ${session.title || t('untitled')}`,
               onChange: event => { toggleSelected(session.id, event.target.checked) },
@@ -1329,7 +1406,7 @@ window.__ModuleLoader__.load({
               type: 'checkbox',
               className: 'sm-checkbox',
               checked: selectedIds.has(session.id),
-              disabled: bulkBusy,
+              disabled: bulkBusy || exportBusy,
               title: t('aria.selectSession'),
               'aria-label': `${t('aria.selectSession')}: ${session.title || t('untitled')}`,
               onChange: event => { toggleSelected(session.id, event.target.checked) },
@@ -1442,7 +1519,7 @@ window.__ModuleLoader__.load({
             h('button', {
               type: 'button',
               className: 'sm-btn',
-              disabled: loading || busyId !== null || bulkBusy,
+              disabled: loading || busyId !== null || bulkBusy || exportBusy,
               title: t('aria.refresh'),
               onClick: () => { void load() },
             }, loading ? h('span', { className: 'sm-spinner', 'aria-hidden': true }) : refreshIcon(), t('action.refresh')),
@@ -1450,14 +1527,14 @@ window.__ModuleLoader__.load({
               ? h('button', {
                 type: 'button',
                 className: 'sm-btn',
-                disabled: bulkBusy,
+                disabled: bulkBusy || exportBusy,
                 title: t('aria.back'),
                 onClick: () => { switchView('sessions') },
               }, backIcon(), t('action.back'))
               : h('button', {
                 type: 'button',
                 className: 'sm-btn sm-btn--primary',
-                disabled: bulkBusy,
+                disabled: bulkBusy || exportBusy,
                 title: t('aria.trash'),
                 onClick: () => { switchView('trash') },
               }, trashIcon(), t('trash.button'), h('span', { className: 'sm-badge' }, String(trashData.total))))),
@@ -1535,15 +1612,28 @@ window.__ModuleLoader__.load({
                 disabled: selectedCount === 0 || bulkBusy || busyId !== null || loading,
                 onClick: openPurgeDialog,
               }, selectedCount > 0 ? t('action.deleteCount', { count: selectedCount }) : t('action.delete')))
-            : h('button', {
-              type: 'button',
-              className: `sm-btn${selectedCount > 0 ? ' sm-btn--danger' : ''}`,
-              disabled: selectedCount === 0 || bulkBusy || busyId !== null || loading,
-              'aria-busy': bulkBusy ? 'true' : undefined,
-              onClick: () => {
-                void bulkMutate('trash', selectedVisibleIds, count => t('notice.bulkDeleted', { count }))
-              },
-            }, selectedCount > 0 ? t('action.deleteCount', { count: selectedCount }) : t('action.delete'))),
+            : h(React.Fragment, null,
+              h('button', {
+                type: 'button',
+                className: 'sm-btn',
+                disabled: selectedCount === 0 || bulkBusy || exportBusy || busyId !== null || loading,
+                'aria-busy': exportBusy ? 'true' : undefined,
+                title: t('action.export'),
+                onClick: () => { void exportSelected(selectedVisibleIds) },
+              }, exportBusy
+                ? h(React.Fragment, null,
+                  h('span', { className: 'sm-spinner', 'aria-hidden': true }),
+                  t('action.exporting'))
+                : (selectedCount > 0 ? t('action.exportCount', { count: selectedCount }) : t('action.export'))),
+              h('button', {
+                type: 'button',
+                className: `sm-btn${selectedCount > 0 ? ' sm-btn--danger' : ''}`,
+                disabled: selectedCount === 0 || bulkBusy || exportBusy || busyId !== null || loading,
+                'aria-busy': bulkBusy ? 'true' : undefined,
+                onClick: () => {
+                  void bulkMutate('trash', selectedVisibleIds, count => t('notice.bulkDeleted', { count }))
+                },
+              }, selectedCount > 0 ? t('action.deleteCount', { count: selectedCount }) : t('action.delete')))),
         h('main', { className: 'sm-body', 'aria-busy': loading ? 'true' : 'false' }, body),
         purgeOpen ? h('div', { className: 'sm-modal-backdrop', role: 'presentation' },
           h('div', {

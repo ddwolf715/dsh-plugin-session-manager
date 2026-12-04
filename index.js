@@ -10,11 +10,15 @@
  * The browser reaches these operations through the authenticated
  * `/session-manager` route registered on `ctx.webServer`.
  */
-import { createReadStream } from 'node:fs'
-import { cp, mkdir, open, readFile, readdir, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
-import { homedir } from 'node:os'
+import { createReadStream, readFileSync } from 'node:fs'
+import { cp, mkdir, mkdtemp, open, readFile, readdir, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { once } from 'node:events'
+import { homedir, tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
+import { Readable, Transform, Writable } from 'node:stream'
+import { finished, pipeline } from 'node:stream/promises'
+import { crc32, createDeflateRaw } from 'node:zlib'
 import { fileURLToPath } from 'node:url'
 
 const PLUGIN_DIR = dirname(fileURLToPath(import.meta.url))
@@ -25,6 +29,13 @@ const META_FILE = 'trash-meta.json'
 const CACHE_FILE = 'projection-cache.json'
 const ROUTE_PREFIX = '/session-manager'
 const WORKSPACE_ENTRY_CACHE = new Map()
+const EXPORT_FORMAT = 'dsh-session-export'
+const EXPORT_VERSION = 1
+const MAX_EXPORT_SESSIONS = 200
+const MAX_EXPORT_ENTRIES = 5000
+const MAX_EXPORT_BYTES = 4 * 1024 * 1024 * 1024 - 64 * 1024
+const EXPORT_BODY_LIMIT = 64 * 1024
+const PACKAGE_META = JSON.parse(readFileSync(join(PLUGIN_DIR, 'package.json'), 'utf8'))
 
 /** Required Host services: the HTTP carrier plus the storage and Workspace owners. */
 export const inject = ['webServer', 'workspaceRegistry', 'sessionPersistence', 'sessionQuery']
@@ -106,6 +117,12 @@ async function handleRequest(ctx, trashRoot, request, response, serialize) {
       respond(response, 200, { ok: true, ...(await serialize(() => purgeSession(trashRoot, body.sessionId))) })
       return
     }
+    if (method === 'POST' && url.pathname === `${ROUTE_PREFIX}/export`) {
+      const body = await readBody(request, EXPORT_BODY_LIMIT)
+      const exported = await serialize(() => createSessionExport(ctx, body.sessionIds))
+      await streamZip(response, exported)
+      return
+    }
     respond(response, 404, { ok: false, code: 'not-found', error: 'Unknown session-manager endpoint.' })
   } catch (error) {
     const failure = error instanceof ActionError
@@ -144,14 +161,15 @@ function respond(response, status, value) {
 /**
  * Read a small JSON body.
  * @param {import('node:http').IncomingMessage} request - request stream.
+ * @param {number} [limit] - maximum accepted body size in bytes.
  * @returns {Promise<Record<string, unknown>>} parsed object.
  */
-async function readBody(request) {
+async function readBody(request, limit = 16 * 1024) {
   const chunks = []
   let size = 0
   for await (const chunk of request) {
     size += chunk.length
-    if (size > 16 * 1024) throw new ActionError('body-too-large', 'Request body is too large.', 413)
+    if (size > limit) throw new ActionError('body-too-large', 'Request body is too large.', 413)
     chunks.push(chunk)
   }
   if (chunks.length === 0) return {}
@@ -938,4 +956,538 @@ async function moveFile(from, to) {
   }
   await cp(from, to, { force: false, errorOnExist: true })
   await rm(from, { force: true })
+}
+
+/** ZIP32 signatures and flags used by the streamed export writer. */
+const ZIP_LOCAL_SIGNATURE = 0x04034b50
+const ZIP_CENTRAL_SIGNATURE = 0x02014b50
+const ZIP_DESCRIPTOR_SIGNATURE = 0x08074b50
+const ZIP_EOCD_SIGNATURE = 0x06054b50
+const ZIP_FLAGS = 0x0808
+const ZIP_METHOD = 8
+
+/**
+ * Validate the session ids requested for one export.
+ * @param {unknown} value - caller-provided id list.
+ * @returns {string[]} unique, valid session ids in request order.
+ */
+export function normalizeExportIds(value) {
+  if (!Array.isArray(value) || value.length === 0) {
+    throw new ActionError('export-empty', 'No sessions were selected to export.')
+  }
+  if (value.length > MAX_EXPORT_SESSIONS) {
+    throw new ActionError('export-too-large', `At most ${MAX_EXPORT_SESSIONS} sessions can be exported at once.`, 413)
+  }
+  const ids = []
+  const seen = new Set()
+  for (const candidate of value) {
+    const id = requireSessionId(candidate)
+    if (seen.has(id)) continue
+    seen.add(id)
+    ids.push(id)
+  }
+  if (ids.length === 0) throw new ActionError('export-empty', 'No sessions were selected to export.')
+  return ids
+}
+
+/**
+ * Map one resolved session to its manifest entry.
+ * @param {Record<string, any>} entry - resolved session facts.
+ * @returns {Record<string, unknown>} manifest entry.
+ */
+export function sessionManifest(entry) {
+  const source = entry !== null && typeof entry === 'object' ? entry : {}
+  const header = source.header !== null && typeof source.header === 'object' ? { ...source.header } : {}
+  const cwd = typeof header.cwd === 'string' ? header.cwd : (typeof source.cwd === 'string' ? source.cwd : '')
+  const workspace = source.workspace !== null && typeof source.workspace === 'object' ? source.workspace : {}
+  return {
+    id: typeof source.id === 'string' ? source.id : '',
+    title: typeof source.title === 'string' ? source.title : '',
+    createdAt: Number(header.createdAt ?? source.createdAt ?? 0),
+    cwd,
+    archived: source.archived === true,
+    pinned: source.pinned === true,
+    sizeBytes: Number(source.sizeBytes) || 0,
+    header,
+    inheritedEventCount: Number(source.inheritedEventCount) || 0,
+    eventCount: Number(source.eventCount) || 0,
+    workspace: {
+      id: typeof workspace.id === 'string' ? workspace.id : '',
+      title: typeof workspace.title === 'string' ? workspace.title : '',
+      path: typeof workspace.path === 'string' && workspace.path !== '' ? workspace.path : cwd,
+      directoryExists: workspace.directoryExists === true,
+    },
+    files: Array.isArray(source.files)
+      ? source.files.map(file => ({
+        path: typeof file?.path === 'string' ? file.path : '',
+        role: typeof file?.role === 'string' ? file.role : 'artifact',
+        size: Number(file?.size) || 0,
+      }))
+      : [],
+    skipped: Array.isArray(source.skipped) ? source.skipped.filter(item => typeof item === 'string') : [],
+  }
+}
+
+/**
+ * Build the root export manifest.
+ * @param {Array<Record<string, any>>} sessions - resolved session facts.
+ * @param {string} [exportedAt] - ISO timestamp.
+ * @returns {Record<string, unknown>} manifest payload.
+ */
+export function buildManifest(sessions, exportedAt = new Date().toISOString()) {
+  return {
+    format: EXPORT_FORMAT,
+    version: EXPORT_VERSION,
+    exportedAt,
+    generator: { name: PACKAGE_META.name, version: PACKAGE_META.version },
+    sessions: (Array.isArray(sessions) ? sessions : []).map(sessionManifest),
+  }
+}
+
+/**
+ * Build the local download file name for one export.
+ * @param {Date} [value] - timestamp shown in the name.
+ * @returns {string} file name.
+ */
+export function exportFileName(value = new Date()) {
+  const pad = number => String(number).padStart(2, '0')
+  const stamp = [
+    value.getFullYear(),
+    pad(value.getMonth() + 1),
+    pad(value.getDate()),
+  ].join('')
+  const clock = [pad(value.getHours()), pad(value.getMinutes()), pad(value.getSeconds())].join('')
+  return `session-export-${stamp}-${clock}.zip`
+}
+
+/**
+ * Collect regular files stored beside one session log (its artifacts).
+ * @param {string} sessionDirectory - directory holding the session log.
+ * @param {string} logPath - absolute path of the session log itself.
+ * @returns {Promise<{files: Array<{relative: string, absolute: string, size: number}>, skipped: string[], totalBytes: number}>} collected artifacts.
+ */
+export async function collectSessionArtifacts(sessionDirectory, logPath) {
+  const files = []
+  const skipped = []
+  let totalBytes = 0
+  const logAbsolute = resolve(logPath)
+
+  async function walk(directory, prefix) {
+    let entries
+    try {
+      entries = await readdir(directory, { withFileTypes: true })
+    } catch {
+      return
+    }
+    entries.sort((left, right) => left.name.localeCompare(right.name))
+    for (const entry of entries) {
+      const absolute = join(directory, entry.name)
+      const relativePath = prefix === '' ? entry.name : `${prefix}/${entry.name}`
+      if (entry.isSymbolicLink()) {
+        skipped.push(relativePath)
+        continue
+      }
+      if (entry.isDirectory()) {
+        await walk(absolute, relativePath)
+        continue
+      }
+      if (!entry.isFile()) {
+        skipped.push(relativePath)
+        continue
+      }
+      if (entry.name === '.DS_Store' || entry.name.endsWith('.lock')) continue
+      if (resolve(absolute) === logAbsolute) continue
+      const info = await stat(absolute)
+      files.push({ relative: relativePath, absolute, size: info.size })
+      totalBytes += info.size
+    }
+  }
+
+  await walk(sessionDirectory, '')
+  return { files, skipped, totalBytes }
+}
+
+/**
+ * Write one session's decoded event history as JSON Lines.
+ * @param {import('@deepseek-ai/cordis').Context} ctx - Host context.
+ * @param {string} id - session id.
+ * @param {string} targetPath - staging file path.
+ * @param {number} [maxBytes] - maximum staged bytes accepted.
+ * @returns {Promise<{header: Record<string, unknown>, inheritedEventCount: number, eventCount: number, size: number}>} staged facts.
+ */
+async function writeSessionEvents(ctx, id, targetPath, maxBytes = MAX_EXPORT_BYTES) {
+  const handle = await open(targetPath, 'w')
+  let reader
+  try {
+    reader = await ctx.sessionPersistence.open(id, 'read')
+    const header = reader?.header !== null && typeof reader?.header === 'object' ? reader.header : {}
+    const inheritedEventCount = Number(reader?.inheritedEventCount) || 0
+    let offset = 0
+    let eventCount = 0
+    let written = 0
+    for (;;) {
+      const result = await reader.read(offset, 250)
+      const events = Array.isArray(result?.events) ? result.events : []
+      if (events.length === 0) break
+      const lines = `${events.map(event => JSON.stringify(event)).join('\n')}\n`
+      const buffer = Buffer.from(lines, 'utf8')
+      written += buffer.length
+      if (written > maxBytes) {
+        throw new ActionError('export-too-large', 'The export exceeds the 4 GB ZIP limit.', 413)
+      }
+      await writeAll(handle, buffer)
+      offset += events.length
+      eventCount += events.length
+    }
+    const info = await handle.stat()
+    return { header, inheritedEventCount, eventCount, size: info.size }
+  } finally {
+    if (reader !== undefined && typeof reader.close === 'function') {
+      try { await reader.close() } catch { /* best effort */ }
+    }
+    await handle.close().catch(() => {})
+  }
+}
+
+/**
+ * Resolve the primary workspace that lists one session.
+ * @param {any[]} workspaces - registered Workspaces.
+ * @param {string} id - session id.
+ * @param {string} cwd - session working directory.
+ * @returns {{id: string, title: string, path: string}} workspace facts.
+ */
+function primaryWorkspaceFor(workspaces, id, cwd) {
+  for (const workspace of workspaces) {
+    const sessionIds = Array.isArray(workspace?.sessionIds) ? workspace.sessionIds : []
+    if (!sessionIds.some(raw => String(raw) === id)) continue
+    return {
+      id: String(workspace.id),
+      title: workspace.title || workspace.path || '',
+      path: typeof workspace.path === 'string' ? workspace.path : '',
+    }
+  }
+  return { id: '', title: '', path: typeof cwd === 'string' ? cwd : '' }
+}
+
+/**
+ * Build one export archive in a temporary directory.
+ * @param {import('@deepseek-ai/cordis').Context} ctx - Host context.
+ * @param {unknown} rawIds - requested session ids.
+ * @returns {Promise<{zipPath: string, fileName: string, size: number, cleanup: () => Promise<void>}>} prepared archive.
+ */
+async function createSessionExport(ctx, rawIds) {
+  const ids = normalizeExportIds(rawIds)
+  const snapshots = []
+  for (const id of ids) {
+    const snapshot = await ctx.sessionPersistence.stat(id)
+    if (snapshot?.location?.path === undefined) {
+      throw new ActionError('session-not-found', `The session storage for "${id}" was not found.`, 404)
+    }
+    snapshots.push({ id, snapshot })
+  }
+
+  const workspaces = ctx.workspaceRegistry.list()
+  const archivedIds = new Set((ctx.workspaceRegistry.archivedSessionIds || []).map(String))
+  const pinnedIds = new Set((ctx.workspaceRegistry.pinnedSessionIds || []).map(String))
+  const titles = await readTitles(ctx, ids)
+  const exportDate = new Date()
+  const workDirectory = await mkdtemp(join(tmpdir(), 'dsh-session-manager-export-'))
+  const zipPath = join(workDirectory, 'session-export.zip')
+
+  try {
+    const staged = []
+    let remainingBytes = MAX_EXPORT_BYTES
+    for (const { id, snapshot } of snapshots) {
+      const sessionDirectory = dirname(snapshot.location.path)
+      const artifacts = await collectSessionArtifacts(sessionDirectory, snapshot.location.path)
+      remainingBytes -= artifacts.totalBytes
+      if (remainingBytes <= 0) {
+        throw new ActionError('export-too-large', 'The export exceeds the 4 GB ZIP limit.', 413)
+      }
+      const stagePath = join(workDirectory, `${id}.jsonl`)
+      const events = await writeSessionEvents(ctx, id, stagePath, remainingBytes)
+      remainingBytes -= events.size
+      if (remainingBytes <= 0) {
+        throw new ActionError('export-too-large', 'The export exceeds the 4 GB ZIP limit.', 413)
+      }
+      const workspace = primaryWorkspaceFor(workspaces, id, snapshot.header?.cwd ?? '')
+      const directoryExists = workspace.path !== '' && await pathExists(workspace.path)
+      staged.push({ id, snapshot, artifacts, stagePath, events, workspace: { ...workspace, directoryExists } })
+    }
+
+    let entryCount = 1
+    let totalBytes = 0
+    for (const item of staged) {
+      entryCount += 1 + item.artifacts.files.length
+      totalBytes += item.events.size + item.artifacts.totalBytes
+    }
+    if (entryCount > MAX_EXPORT_ENTRIES) {
+      throw new ActionError('export-too-large', `The export exceeds ${MAX_EXPORT_ENTRIES} archive entries.`, 413)
+    }
+
+    const manifest = buildManifest(staged.map(item => ({
+      id: item.id,
+      title: titles.get(item.id) || '',
+      createdAt: item.snapshot.header?.createdAt,
+      cwd: item.snapshot.header?.cwd ?? '',
+      archived: archivedIds.has(item.id),
+      pinned: pinnedIds.has(item.id),
+      sizeBytes: Number(item.snapshot.sizeBytes ?? 0),
+      header: item.events.header,
+      inheritedEventCount: item.events.inheritedEventCount,
+      eventCount: item.events.eventCount,
+      workspace: item.workspace,
+      files: [
+        { path: `sessions/${item.id}/session.jsonl`, role: 'events', size: item.events.size },
+        ...item.artifacts.files.map(artifact => ({
+          path: `sessions/${item.id}/artifacts/${artifact.relative}`,
+          role: 'artifact',
+          size: artifact.size,
+        })),
+      ],
+      skipped: item.artifacts.skipped,
+    })), exportDate.toISOString())
+    const manifestBuffer = Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`, 'utf8')
+    totalBytes += manifestBuffer.length
+    if (totalBytes > MAX_EXPORT_BYTES) {
+      throw new ActionError('export-too-large', 'The export exceeds the 4 GB ZIP limit.', 413)
+    }
+
+    const entries = [{ name: 'manifest.json', data: manifestBuffer }]
+    for (const item of staged) {
+      entries.push({ name: `sessions/${item.id}/session.jsonl`, path: item.stagePath, size: item.events.size })
+      for (const artifact of item.artifacts.files) {
+        entries.push({ name: `sessions/${item.id}/artifacts/${artifact.relative}`, path: artifact.absolute, size: artifact.size })
+      }
+    }
+
+    await writeZipArchive(entries, zipPath, { maxBytes: MAX_EXPORT_BYTES, mtime: exportDate })
+    const info = await stat(zipPath)
+    return {
+      zipPath,
+      fileName: exportFileName(exportDate),
+      size: info.size,
+      cleanup: () => rm(workDirectory, { recursive: true, force: true }),
+    }
+  } catch (error) {
+    await rm(workDirectory, { recursive: true, force: true }).catch(() => {})
+    throw error
+  }
+}
+
+/**
+ * Stream a prepared export archive to the HTTP response, then remove it.
+ * @param {import('node:http').ServerResponse} response - response owner.
+ * @param {{zipPath: string, fileName: string, size: number, cleanup: () => Promise<void>}} exported - prepared archive.
+ */
+async function streamZip(response, exported) {
+  const stream = createReadStream(exported.zipPath)
+  let cleaned = false
+  const cleanup = () => {
+    if (cleaned) return
+    cleaned = true
+    void exported.cleanup().catch(() => {})
+  }
+  stream.on('close', cleanup)
+  stream.on('error', () => {
+    if (!response.destroyed) response.destroy()
+  })
+  response.on('finish', cleanup)
+  try {
+    response.statusCode = 200
+    response.setHeader('content-type', 'application/zip')
+    response.setHeader('content-disposition', `attachment; filename="${exported.fileName}"`)
+    response.setHeader('cache-control', 'no-store')
+    response.setHeader('content-length', String(exported.size))
+    stream.pipe(response)
+    await finished(response)
+  } catch {
+    // A client abort is not an export failure; cleanup still runs below.
+  } finally {
+    if (!stream.closed) {
+      stream.destroy()
+      await once(stream, 'close').catch(() => {})
+    }
+    cleanup()
+  }
+}
+
+/**
+ * Write entries into one ZIP32 archive.
+ * @param {Array<{name: string, data?: Buffer|string, path?: string, size?: number}>} entries - archive entries in output order.
+ * @param {string} targetPath - target archive path.
+ * @param {{maxBytes?: number, mtime?: Date}} [options] - limits and timestamp.
+ * @returns {Promise<{size: number, entries: number}>} written archive facts.
+ */
+export async function writeZipArchive(entries, targetPath, options = {}) {
+  const maxBytes = Number(options.maxBytes) || MAX_EXPORT_BYTES
+  const stamp = dosDateTime(options.mtime instanceof Date ? options.mtime : new Date())
+  const handle = await open(targetPath, 'w')
+  const state = { offset: 0, central: [] }
+  let tail = Promise.resolve()
+
+  /**
+   * Append bytes at the current archive offset, serialized in call order.
+   * @param {Buffer} buffer - bytes to append.
+   * @returns {Promise<void>} resolution after the write.
+   */
+  function writeBuffer(buffer) {
+    const next = tail.then(async () => {
+      if (buffer.length === 0) return
+      if (state.offset + buffer.length > maxBytes) {
+        throw new ActionError('export-too-large', 'The export exceeds the 4 GB ZIP limit.', 413)
+      }
+      await handle.write(buffer, 0, buffer.length, state.offset)
+      state.offset += buffer.length
+    })
+    tail = next.catch(() => {})
+    return next
+  }
+
+  try {
+    for (const entry of entries) {
+      const name = zipEntryName(entry?.name)
+      const nameBuffer = Buffer.from(name, 'utf8')
+      if (nameBuffer.length > 0xffff) {
+        throw new ActionError('export-too-large', 'An archive entry name is too long.', 413)
+      }
+      const localOffset = state.offset
+      const header = Buffer.alloc(30)
+      header.writeUInt32LE(ZIP_LOCAL_SIGNATURE, 0)
+      header.writeUInt16LE(20, 4)
+      header.writeUInt16LE(ZIP_FLAGS, 6)
+      header.writeUInt16LE(ZIP_METHOD, 8)
+      header.writeUInt16LE(stamp.time, 10)
+      header.writeUInt16LE(stamp.date, 12)
+      header.writeUInt32LE(0, 14)
+      header.writeUInt32LE(0, 18)
+      header.writeUInt32LE(0, 22)
+      header.writeUInt16LE(nameBuffer.length, 26)
+      header.writeUInt16LE(0, 28)
+      await writeBuffer(header)
+      await writeBuffer(nameBuffer)
+
+      let checksum = 0
+      let uncompressed = 0
+      let compressed = 0
+      let source
+      if (entry?.data !== undefined) source = Readable.from([Buffer.from(entry.data)])
+      else if (typeof entry?.path === 'string') source = createReadStream(entry.path)
+      else throw new ActionError('export-failed', 'An export entry has no data source.', 500)
+
+      await pipeline(
+        source,
+        new Transform({
+          transform(chunk, encoding, callback) {
+            const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
+            checksum = crc32(buffer, checksum)
+            uncompressed += buffer.length
+            callback(null, buffer)
+          },
+        }),
+        createDeflateRaw({ level: 6 }),
+        new Writable({
+          write(chunk, encoding, callback) {
+            compressed += chunk.length
+            writeBuffer(chunk).then(() => callback(), error => callback(error))
+          },
+        }),
+      )
+      if (entry?.size !== undefined && Number(entry.size) !== uncompressed) {
+        throw new ActionError('export-failed', 'A session file changed while it was being exported. Please retry.', 500)
+      }
+      if (uncompressed > 0xffffffff) {
+        throw new ActionError('export-too-large', 'A session file exceeds the 4 GB ZIP limit.', 413)
+      }
+      const descriptor = Buffer.alloc(16)
+      descriptor.writeUInt32LE(ZIP_DESCRIPTOR_SIGNATURE, 0)
+      descriptor.writeUInt32LE(checksum >>> 0, 4)
+      descriptor.writeUInt32LE(compressed >>> 0, 8)
+      descriptor.writeUInt32LE(uncompressed >>> 0, 12)
+      await writeBuffer(descriptor)
+      state.central.push({ nameBuffer, checksum, compressed, uncompressed, offset: localOffset })
+    }
+
+    const centralOffset = state.offset
+    for (const item of state.central) {
+      const header = Buffer.alloc(46)
+      header.writeUInt32LE(ZIP_CENTRAL_SIGNATURE, 0)
+      header.writeUInt16LE(0x031e, 4)
+      header.writeUInt16LE(20, 6)
+      header.writeUInt16LE(ZIP_FLAGS, 8)
+      header.writeUInt16LE(ZIP_METHOD, 10)
+      header.writeUInt16LE(stamp.time, 12)
+      header.writeUInt16LE(stamp.date, 14)
+      header.writeUInt32LE(item.checksum >>> 0, 16)
+      header.writeUInt32LE(item.compressed >>> 0, 20)
+      header.writeUInt32LE(item.uncompressed >>> 0, 24)
+      header.writeUInt16LE(item.nameBuffer.length, 28)
+      header.writeUInt16LE(0, 30)
+      header.writeUInt16LE(0, 32)
+      header.writeUInt16LE(0, 34)
+      header.writeUInt16LE(0, 36)
+      header.writeUInt32LE(0, 38)
+      header.writeUInt32LE(item.offset, 42)
+      await writeBuffer(header)
+      await writeBuffer(item.nameBuffer)
+    }
+    const centralSize = state.offset - centralOffset
+    const eocd = Buffer.alloc(22)
+    eocd.writeUInt32LE(ZIP_EOCD_SIGNATURE, 0)
+    eocd.writeUInt16LE(0, 4)
+    eocd.writeUInt16LE(0, 6)
+    eocd.writeUInt16LE(state.central.length, 8)
+    eocd.writeUInt16LE(state.central.length, 10)
+    eocd.writeUInt32LE(centralSize, 12)
+    eocd.writeUInt32LE(centralOffset, 16)
+    eocd.writeUInt16LE(0, 20)
+    await writeBuffer(eocd)
+    await tail
+    return { size: state.offset, entries: state.central.length }
+  } finally {
+    await tail.catch(() => {})
+    await handle.close().catch(() => {})
+  }
+}
+
+/**
+ * Validate one ZIP entry name.
+ * @param {unknown} name - caller-provided entry name.
+ * @returns {string} the validated relative name.
+ */
+function zipEntryName(name) {
+  if (typeof name !== 'string' || name === '' || name.startsWith('/') || name.includes('\\') || /[\u0000-\u001f]/u.test(name)) {
+    throw new ActionError('export-failed', 'Invalid archive entry name.', 500)
+  }
+  const parts = name.split('/')
+  if (parts.some(part => part === '' || part === '.' || part === '..')) {
+    throw new ActionError('export-failed', 'Invalid archive entry name.', 500)
+  }
+  return name
+}
+
+/**
+ * Convert a timestamp to DOS date and time fields.
+ * @param {Date} value - timestamp.
+ * @returns {{time: number, date: number}} DOS fields.
+ */
+function dosDateTime(value) {
+  const year = Math.max(1980, value.getFullYear())
+  return {
+    time: (value.getHours() << 11) | (value.getMinutes() << 5) | Math.floor(value.getSeconds() / 2),
+    date: ((year - 1980) << 9) | ((value.getMonth() + 1) << 5) | value.getDate(),
+  }
+}
+
+/**
+ * Write a whole buffer to a file handle.
+ * @param {import('node:fs/promises').FileHandle} handle - target file.
+ * @param {Buffer} buffer - bytes to write.
+ */
+async function writeAll(handle, buffer) {
+  let written = 0
+  while (written < buffer.length) {
+    const result = await handle.write(buffer, written, buffer.length - written)
+    written += result.bytesWritten
+  }
 }
