@@ -2152,15 +2152,11 @@ export function rewriteImportEvent(event, mapping) {
     }
     return value
   }
-  const result = walk(event)
-  if (result?.type === 'tool/call' && typeof result.data?.arguments === 'string') {
-    try {
-      result.data.arguments = JSON.stringify(walk(JSON.parse(result.data.arguments)))
-    } catch {
-      result.data.arguments = replaceText(result.data.arguments)
-    }
-  }
-  return result
+  // Keep every string field on the same plain-text rewrite path. In particular
+  // a tool/call's arguments must stay byte-identical to the arguments advertised
+  // by its assistant/message tool-call block; re-serializing only one side makes
+  // the imported log fail DSH replay validation.
+  return walk(event)
 }
 
 /**
@@ -2748,6 +2744,21 @@ async function importOneSession(ctx, tokenEntry, item, workspacePaths, externalP
   }
   let attachedWorkspace = workspace
   try {
+    // Re-open the new generation through DSH's persistence contract so schema /
+    // replay validation failures surface here instead of leaving an invisible,
+    // unreadable session behind.
+    if (typeof ctx.sessionPersistence.open === 'function') {
+      let handle
+      try {
+        handle = await ctx.sessionPersistence.open(session.id, 'read')
+        const read = await handle.read(0)
+        if (!Array.isArray(read?.events)) throw new Error('the persisted session log returned no event list')
+      } catch (error) {
+        throw new ActionError('import-session-invalid', `The imported session log failed validation: ${error instanceof Error ? error.message : String(error)}`, 500)
+      } finally {
+        if (handle !== undefined) await handle.close().catch(() => {})
+      }
+    }
     // Refresh the stored-session catalog so attachSession can read the just-written header.
     try { await ctx.sessionPersistence.list() } catch { /* best effort */ }
     if (typeof ctx.workspaceRegistry.get === 'function') {

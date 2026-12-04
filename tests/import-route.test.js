@@ -136,6 +136,17 @@ async function createFixtureServer(workspacePaths) {
           async close() {},
         }
       },
+      async open(id) {
+        if (state.failOpen) throw new Error('format v4 log is invalid: tool/call mismatch')
+        const record = state.sessions.get(id)
+        if (record === undefined) throw new Error(`session "${id}" not found`)
+        return {
+          header: record.header,
+          inheritedEventCount: 0,
+          async read() { return { events: record.events } },
+          async close() {},
+        }
+      },
     },
   }
   apply(ctx)
@@ -346,4 +357,22 @@ test('detects a silent attach drop and reports failure', async (t) => {
   })
   assert.equal(applied.data.imported.length, 0)
   assert.equal(applied.data.failed[0].code, 'import-attach-failed')
+})
+test('rejects a log that DSH cannot re-open and removes it', async (t) => {
+  const fixture = buildFixture()
+  const zipBuffer = await buildZip(fixture)
+  const targetPath = await makeWorkspace()
+  const fixtureServer = await createFixtureServer([targetPath])
+  t.after(() => fixtureServer.close())
+  fixtureServer.state.failOpen = true
+  const uploaded = await fixtureServer.upload(zipBuffer)
+  const inspected = await fixtureServer.postJson('/session-manager/import/inspect', { kind: 'zip', token: uploaded.data.token })
+  const applied = await fixtureServer.postJson('/session-manager/import/apply', {
+    token: uploaded.data.token,
+    selections: [{ groupKey: inspected.data.groups[0].key, workspaceId: fixtureServer.workspaces[0].id, sessionIds: [fixture.sessionId] }],
+  })
+  assert.equal(applied.data.imported.length, 0)
+  assert.equal(applied.data.failed[0].code, 'import-session-invalid')
+  const sessionDirectory = await stat(join(fixtureServer.sessionsRoot, fixture.sessionId)).then(() => 'exists', () => 'missing')
+  assert.equal(sessionDirectory, 'missing')
 })

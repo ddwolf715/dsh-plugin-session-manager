@@ -85,3 +85,28 @@ test('rewriteImportEvent rewrites workspace and external paths', () => {
   assert.equal(rewritten.data.files[0].path, '/new/workspace/a.pdf')
   assert.equal(rewritten.data.note, 'keep this text')
 })
+
+test('rewriteImportEvent keeps advertised tool-call arguments byte-identical', () => {
+  const originalArguments = `{
+  "command": "cd ${OLD_WORKSPACE} && cat notes.md",
+  "note": "line\\nwith spaces"
+}`
+  const advertised = {
+    type: 'assistant/message',
+    data: {
+      message: {
+        role: 'assistant',
+        content: [{ type: 'tool-call', id: 'call-1', name: 'bash', arguments: originalArguments }],
+      },
+    },
+  }
+  const call = { type: 'tool/call', data: { callId: 'call-1', name: 'bash', arguments: originalArguments } }
+  const mapping = { workspacePaths: [[OLD_WORKSPACE, '/new/workspace']] }
+  const rewrittenAdvertised = rewriteImportEvent(advertised, mapping)
+  const rewrittenCall = rewriteImportEvent(call, mapping)
+  const expectedArguments = originalArguments.split(OLD_WORKSPACE).join('/new/workspace')
+  assert.equal(rewrittenAdvertised.data.message.content[0].arguments, expectedArguments)
+  assert.equal(rewrittenCall.data.arguments, expectedArguments)
+  assert.equal(rewrittenCall.data.arguments, rewrittenAdvertised.data.message.content[0].arguments)
+  assert.equal(JSON.parse(rewrittenCall.data.arguments).command, 'cd /new/workspace && cat notes.md')
+})
