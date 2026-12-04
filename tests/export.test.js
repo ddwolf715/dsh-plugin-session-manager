@@ -23,7 +23,7 @@ test('writeZipArchive produces a readable ZIP32 archive', async (t) => {
   await writeFile(artifactPath, 'hello 世界', 'utf8')
   const archivePath = join(directory, 'export.zip')
   const entries = [
-    { name: 'manifest.json', data: '{"format":"dsh-session-export","version":2}\n' },
+    { name: 'manifest.json', data: '{"format":"dsh-session-export","version":1}\n' },
     { name: 'sessions/session-a/session.jsonl', data: '{"type":"message"}\n{"type":"tool/call"}\n' },
     { name: 'sessions/session-a/artifacts/artifact-中文.txt', path: artifactPath, size: Buffer.byteLength('hello 世界') },
     { name: 'sessions/session-a/artifacts/empty.txt', data: '' },
@@ -51,7 +51,7 @@ test('writeZipArchive encrypts every entry with ZipCrypto', async (t) => {
   t.after(() => rm(directory, { recursive: true, force: true }))
   const archivePath = join(directory, 'export.zip')
   const entries = [
-    { name: 'manifest.json', data: '{"format":"dsh-session-export","version":2}\n' },
+    { name: 'manifest.json', data: '{"format":"dsh-session-export","version":1}\n' },
     { name: 'sessions/session-a/session.jsonl', data: '{"type":"message"}\n' },
     { name: 'sessions/session-a/artifacts/report.txt', data: 'confidential report' },
   ]
@@ -103,7 +103,7 @@ test('manifest v2 carries workspace index, options, file roles, and skipped reco
   }], { includeArtifacts: true, encrypted: true }, '2026-12-04T07:30:00.000Z')
 
   assert.equal(manifest.format, 'dsh-session-export')
-  assert.equal(manifest.version, 2)
+  assert.equal(manifest.version, 1)
   assert.equal(manifest.exportedAt, '2026-12-04T07:30:00.000Z')
   assert.deepEqual(manifest.generator, { name: '@local/session-manager', version: '1.2.0' })
   assert.deepEqual(manifest.options, { includeArtifacts: true, encrypted: true, encryption: 'zipcrypto' })

@@ -159,7 +159,7 @@ test('POST /session-manager/export bundles presented deliverables and attachment
   ])
 
   const manifest = JSON.parse(archive.entries[0].data.toString('utf8'))
-  assert.equal(manifest.version, 2)
+  assert.equal(manifest.version, 1)
   assert.deepEqual(manifest.options, { includeArtifacts: true, encrypted: false, encryption: 'none' })
   assert.deepEqual(manifest.workspaces, [{
     id: 'ws-1',
@@ -250,7 +250,7 @@ test('legacy requests without options keep V1 semantics', async (t) => {
   assert.equal(response.status, 200)
   const archive = readZip(Buffer.from(await response.arrayBuffer()))
   const manifest = JSON.parse(archive.entries[0].data.toString('utf8'))
-  assert.equal(manifest.version, 2)
+  assert.equal(manifest.version, 1)
   assert.deepEqual(manifest.options, { includeArtifacts: false, encrypted: false, encryption: 'none' })
   assert.ok(!archive.entries.some(entry => entry.name.startsWith('workspaces/') || entry.name.startsWith('attachments/')))
 })

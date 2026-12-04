@@ -40,7 +40,7 @@
 - 点「导出」后弹出系统原生保存对话框（默认系统下载目录）；选定后 zip 流式写入，适配大产物；取消对话框不产生文件，也不残留临时文件。
 - zip 结构：
 
-      manifest.json                               # version 2 根清单（workspaces/options/sessions）
+      manifest.json                               # version 1 根清单（workspaces/options/sessions）
       sessions/<会话ID>/session.jsonl             # 事件历史，一行一个 JSON 事件（不含 header）
       sessions/<会话ID>/artifacts/                # 会话存储目录内的额外文件（V1 兼容）
       workspaces/<工作区ID>/files/<相对路径>       # 会话展示过的产物
