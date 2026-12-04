@@ -33,22 +33,24 @@
 
 ## 导出
 
-- 主界面勾选会话后点击「导出」；按钮显示选中数量，导出中显示忙碌状态并禁用删除等操作。
-- 一个 zip 包含全部选中会话：
+- 主界面勾选会话后点「导出」打开选项弹窗；未选择时按钮不可用。
+- 选项：
+  - 「导出产物文件」（默认开）：按会话事件引用收集 `deliverables/presented`、`present` 工具展示的文件，以及事件引用的 DSH 附件（图片与通用文件）；不导出未展示的 write/edit 源码，也不整包导出工作区。
+  - 「加密 ZIP」（默认关）：标准 ZIP 加密（ZipCrypto），密码至少 8 位；系统自带解压工具输入密码即可打开，但文件名/目录结构可见、加密强度较弱。
+- 点「导出」后弹出系统原生保存对话框（默认系统下载目录）；选定后 zip 流式写入，适配大产物；取消对话框不产生文件，也不残留临时文件。
+- zip 结构：
 
-      manifest.json                         # 根清单：格式版本 + 每个会话的元数据
-      sessions/<会话ID>/session.jsonl       # 事件历史，一行一个 JSON 事件（不含 header）
-      sessions/<会话ID>/artifacts/          # 会话目录中的产物，保留相对路径
+      manifest.json                               # version 2 根清单（workspaces/options/sessions）
+      sessions/<会话ID>/session.jsonl             # 事件历史，一行一个 JSON 事件（不含 header）
+      sessions/<会话ID>/artifacts/                # 会话存储目录内的额外文件（V1 兼容）
+      workspaces/<工作区ID>/files/<相对路径>       # 会话展示过的产物
+      files/external/<sha256>                     # 工作区外的引用文件
+      attachments/<sha256>                        # 会话引用的 DSH 附件
 
-- `manifest.json` 为每个会话记录：id、标题、创建时间、cwd、归档/置顶状态、大小、会话 header、
-  inheritedEventCount、事件数、文件清单，以及工作区信息（id、名称、路径、目录是否存在）。
-  工作区名称与路径是后续导入功能判断目标机器上是否存在对应目录/项目的依据。
-- 导出范围：会话目录内容（事件历史 + 产物）与工作区元数据；不包含工作区源码，也不包含
-  `~/.dsh/attachments` 中的全局附件。
-- 导出为只读操作，不移动或改写会话目录；运行中的会话也可以通过会话读取接口得到一致的事件快照。
-- 跳过会话日志原文件、`*.lock`、`.DS_Store` 和符号链接；符号链接会记录在 manifest 的
-  `skipped` 字段中。
-- 限制：单次最多 200 个会话、5,000 个 zip 条目、总大小 4 GiB（ZIP32），超出时提示错误且不产生下载。
+- `manifest.json` 顶层有 `workspaces` 索引（id/名称/路径/目录是否存在）与 `options`（includeArtifacts/encrypted）；每个会话记录 id、标题、创建时间、cwd、归档/置顶、大小、会话 header、inheritedEventCount、事件数、files 与 skipped。files 的 role 为 `events` / `artifact` / `workspace-file` / `external-file` / `attachment`，产物条目带 `sourcePath`、`relativePath`、`sha256`、`attachmentId`、`mediaType`、`name` 等来源信息，供后续导入恢复文件与重写路径。
+- 缺失、目录、符号链接等不可打包的引用文件会跳过并写入 `skipped`（最多 200 条，skippedCount 记录总数），导出继续成功；成功提示显示会话数、产物数与跳过数。
+- 导出为只读操作，不移动或改写会话目录；运行中的会话通过会话读取接口得到一致快照。
+- 限制：单次 200 个会话、5,000 个 zip 条目、2,000 个产物文件、总大小 4 GiB（ZIP32）。
 - 导出成功后保留当前选择，方便再次导出。
 
 ## 归档与激活
@@ -63,5 +65,6 @@
 
 - 有运行中任务的会话不能删除；导出不受此限制。
 - 删除时会话数据移入插件目录的 `trash/<会话ID>/`，并记录原工作区、路径、删除时间和详情元数据。
-- 导出为只读操作，不修改会话、工作区或回收站；zip 内不包含工作区源码。
+- 导出为只读操作，不修改会话、工作区或回收站；产物只包含会话展示/引用过的文件，不包含未展示的源码。
+- 加密 ZIP 使用标准 ZipCrypto：文件名仍可见；如需强加密或隐藏文件名，需使用其他工具/格式（不在插件范围）。
 - 回收站会话会从客户端会话列表过滤，避免出现「未分组」；不使用归档状态。

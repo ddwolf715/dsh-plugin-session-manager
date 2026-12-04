@@ -26,6 +26,15 @@ window.__ModuleLoader__.load({
         'action.export': '导出',
         'action.exportCount': '导出 ({count})',
         'action.exporting': '导出中…',
+        'export.title': '导出会话',
+        'export.includeArtifacts': '导出产物文件',
+        'export.includeArtifactsHint': '打包会话中展示过的文件与会话引用的附件；不包含工作区源码。',
+        'export.encrypt': '加密 ZIP',
+        'export.encryptHint': '使用标准 ZIP 加密（ZipCrypto），系统自带解压工具输入密码即可打开；文件名与目录结构仍可见，加密强度较弱。',
+        'export.password': '密码',
+        'export.passwordConfirm': '确认密码',
+        'export.passwordTooShort': '密码至少 8 个字符。',
+        'export.passwordMismatch': '两次输入的密码不一致。',
         'action.detail': '详情',
         'action.revealWorkspace': '打开工作区文件夹',
         'action.revealSession': '打开会话文件所在文件夹',
@@ -98,7 +107,12 @@ window.__ModuleLoader__.load({
         'purge.instruction': '请输入 DELETE 以确认',
         'notice.bulkDeleted': '已将会话移入回收站，共 {count} 个。',
         'notice.exported': '已导出 {count} 个会话。',
+        'notice.exportedDetailed': '已导出 {sessions} 个会话（{artifacts} 个产物文件，跳过 {skipped} 个）：{file}',
+        'notice.exportedFallback': '当前环境不支持原生保存对话框，已通过浏览器下载：{file}',
         'error.exportEmpty': '没有可导出的会话。',
+        'error.exportPasswordMissing': '请输入加密密码。',
+        'error.exportPasswordTooShort': '密码至少 8 个字符。',
+        'error.exportEncryptFailed': 'ZIP 加密失败，请重试。',
         'error.exportTooLarge': '导出内容超过大小限制，无法导出。',
         'error.badSessionId': '会话 ID 非法。',
         'notice.bulkRestored': '已还原 {count} 个会话。',
@@ -121,6 +135,15 @@ window.__ModuleLoader__.load({
         'action.export': 'Export',
         'action.exportCount': 'Export ({count})',
         'action.exporting': 'Exporting…',
+        'export.title': 'Export sessions',
+        'export.includeArtifacts': 'Include artifact files',
+        'export.includeArtifactsHint': 'Bundles files presented in the session and referenced attachments; workspace source is excluded.',
+        'export.encrypt': 'Encrypt ZIP',
+        'export.encryptHint': 'Uses standard ZIP encryption (ZipCrypto), so system archive tools can open it with the password. File names and folder structure remain visible; this encryption is weak.',
+        'export.password': 'Password',
+        'export.passwordConfirm': 'Confirm password',
+        'export.passwordTooShort': 'The password must be at least 8 characters.',
+        'export.passwordMismatch': 'The passwords do not match.',
         'action.detail': 'Info',
         'action.revealWorkspace': 'Open workspace folder',
         'action.revealSession': 'Show session file location',
@@ -193,7 +216,12 @@ window.__ModuleLoader__.load({
         'purge.instruction': 'Type DELETE to confirm',
         'notice.bulkDeleted': 'Moved {count} sessions to the trash.',
         'notice.exported': 'Exported {count} sessions.',
+        'notice.exportedDetailed': 'Exported {sessions} sessions ({artifacts} artifact files, {skipped} skipped): {file}',
+        'notice.exportedFallback': 'This environment cannot show the native save dialog; downloaded via the browser: {file}',
         'error.exportEmpty': 'No sessions were selected to export.',
+        'error.exportPasswordMissing': 'Enter a password to encrypt the ZIP.',
+        'error.exportPasswordTooShort': 'The password must be at least 8 characters.',
+        'error.exportEncryptFailed': 'Failed to encrypt the ZIP. Please retry.',
         'error.exportTooLarge': 'The export exceeds the size limit.',
         'error.badSessionId': 'Invalid session id.',
         'notice.bulkRestored': 'Restored {count} sessions.',
@@ -217,6 +245,9 @@ window.__ModuleLoader__.load({
       'export-empty': 'error.exportEmpty',
       'export-too-large': 'error.exportTooLarge',
       'bad-session-id': 'error.badSessionId',
+      'export-password-missing': 'error.exportPasswordMissing',
+      'export-password-too-short': 'error.exportPasswordTooShort',
+      'export-encrypt-failed': 'error.exportEncryptFailed',
     }
 
     const CSS = `
@@ -697,6 +728,12 @@ window.__ModuleLoader__.load({
 .sm-detail-error { margin: 12px 4px 0; color: var(--sm-danger-text); font-size: 12px; line-height: 18px; overflow-wrap: anywhere; }
 .sm-modal-footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
 .sm-modal-footer .sm-btn { min-width: 64px; }
+.sm-export-check { display: flex; align-items: flex-start; gap: 8px; margin: 14px 2px 0; cursor: pointer; }
+.sm-export-check-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.sm-export-check-label { font-size: 13px; font-weight: 500; }
+.sm-export-hint { margin: 0; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 17px; }
+.sm-export-passwords { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--dsw-alias-border-tertiary, color-mix(in srgb, var(--dsw-alias-label-primary) 12%, transparent)); }
+.sm-export-error { margin: 12px 2px 0; color: var(--sm-danger-text); font-size: 12px; line-height: 18px; }
 @media (hover: hover) {
   .sm-row:hover { background: var(--dsw-alias-interactive-bg-hover-solid); }
   .sm-group:hover td { background: color-mix(in srgb, var(--sm-accent) 10%, var(--dsw-alias-bg-base)); }
@@ -874,9 +911,7 @@ window.__ModuleLoader__.load({
         const value = match[1].trim()
         if (value !== '') return value.replace(/[\\/]/gu, '_')
       }
-      const now = new Date()
-      const pad = number => String(number).padStart(2, '0')
-      return `session-export-${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}.zip`
+      return defaultExportFileName()
     }
 
     function saveBlob(blob, fileName) {
@@ -889,6 +924,64 @@ window.__ModuleLoader__.load({
       anchor.click()
       anchor.remove()
       window.setTimeout(() => { URL.revokeObjectURL(url) }, 1000)
+    }
+
+    function defaultExportFileName(now = new Date()) {
+      const pad = number => String(number).padStart(2, '0')
+      return `session-export-${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}.zip`
+    }
+
+    async function pickSaveHandle(suggestedName) {
+      const picker = window.showSaveFilePicker
+      if (typeof picker !== 'function') return null
+      try {
+        return await picker.call(window, { suggestedName, startIn: 'downloads' })
+      } catch (error) {
+        if (error?.name === 'AbortError') return null
+        try {
+          return await picker.call(window, { suggestedName })
+        } catch (retryError) {
+          if (retryError?.name === 'AbortError') return null
+          throw retryError
+        }
+      }
+    }
+
+    async function writeResponseToFileHandle(response, handle) {
+      const writable = await handle.createWritable()
+      try {
+        const reader = response.body?.getReader?.()
+        if (reader === undefined) throw new Error('This browser cannot stream the export to disk.')
+        for (;;) {
+          const { done, value } = await reader.read()
+          if (done) break
+          await writable.write(value)
+        }
+        await writable.close()
+        return handle.name
+      } catch (error) {
+        try { await writable.abort() } catch { /* ignore */ }
+        try { await response.body?.cancel?.() } catch { /* ignore */ }
+        if (typeof handle.remove === 'function') {
+          try { await handle.remove() } catch { /* ignore */ }
+        }
+        throw error
+      }
+    }
+
+    function readExportMeta(response) {
+      const numberHeader = name => {
+        const value = response.headers.get(name)
+        if (value === null) return undefined
+        const parsed = Number(value)
+        return Number.isFinite(parsed) ? parsed : undefined
+      }
+      return {
+        sessions: numberHeader('x-session-manager-export-sessions'),
+        artifacts: numberHeader('x-session-manager-export-artifacts'),
+        skipped: numberHeader('x-session-manager-export-skipped'),
+        encrypted: response.headers.get('x-session-manager-export-encrypted') === 'true',
+      }
     }
 
     function Page() {
@@ -922,6 +1015,12 @@ window.__ModuleLoader__.load({
       const [selectedIds, setSelectedIds] = React.useState(() => new Set())
       const [bulkBusy, setBulkBusy] = React.useState(false)
       const [exportBusy, setExportBusy] = React.useState(false)
+      const [exportOpen, setExportOpen] = React.useState(false)
+      const [exportIncludeArtifacts, setExportIncludeArtifacts] = React.useState(true)
+      const [exportEncrypt, setExportEncrypt] = React.useState(false)
+      const [exportPassword, setExportPassword] = React.useState('')
+      const [exportPasswordConfirm, setExportPasswordConfirm] = React.useState('')
+      const [exportError, setExportError] = React.useState(null)
       const [purgeOpen, setPurgeOpen] = React.useState(false)
       const [purgeText, setPurgeText] = React.useState('')
       const [purgeTargets, setPurgeTargets] = React.useState([])
@@ -974,6 +1073,15 @@ window.__ModuleLoader__.load({
         window.addEventListener('keydown', onKey)
         return () => { window.removeEventListener('keydown', onKey) }
       }, [purgeOpen])
+
+      React.useEffect(() => {
+        if (!exportOpen) return undefined
+        const onKey = (event) => {
+          if (event.key === 'Escape') closeExportDialog()
+        }
+        window.addEventListener('keydown', onKey)
+        return () => { window.removeEventListener('keydown', onKey) }
+      }, [exportOpen, exportBusy])
 
       React.useEffect(() => {
         if (detail === null) return undefined
@@ -1136,18 +1244,51 @@ window.__ModuleLoader__.load({
         }
       }
 
-      async function exportSelected(ids) {
+      function openExportDialog() {
+        if (selectedVisibleIds.length === 0) return
+        setExportError(null)
+        setExportIncludeArtifacts(true)
+        setExportEncrypt(false)
+        setExportPassword('')
+        setExportPasswordConfirm('')
+        setExportOpen(true)
+      }
+
+      function closeExportDialog() {
+        if (exportBusy) return
+        setExportOpen(false)
+        setExportError(null)
+        setExportPassword('')
+        setExportPasswordConfirm('')
+      }
+
+      async function confirmExport() {
+        const ids = selectedVisibleIds
         if (ids.length === 0) return
+        if (exportEncrypt) {
+          if (exportPassword.length < 8) { setExportError(t('export.passwordTooShort')); return }
+          if (exportPassword !== exportPasswordConfirm) { setExportError(t('export.passwordMismatch')); return }
+        }
         setExportBusy(true)
-        setError(null)
+        setExportError(null)
         setNotice(null)
+        let fileHandle = null
         try {
+          if (typeof window.showSaveFilePicker === 'function') {
+            fileHandle = await pickSaveHandle(defaultExportFileName())
+            if (fileHandle === null) return
+          }
+          const options = { includeArtifacts: exportIncludeArtifacts, encrypt: exportEncrypt }
+          if (exportEncrypt) {
+            options.encryption = 'zipcrypto'
+            options.password = exportPassword
+          }
           const response = await fetch('/session-manager/export', {
             method: 'POST',
             cache: 'no-store',
             credentials: 'same-origin',
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ sessionIds: ids }),
+            body: JSON.stringify({ sessionIds: ids, options }),
           })
           const contentType = response.headers.get('content-type') || ''
           if (!response.ok || contentType.includes('application/json')) {
@@ -1161,11 +1302,30 @@ window.__ModuleLoader__.load({
             if (data.code !== undefined) failure.code = data.code
             throw failure
           }
-          const blob = await response.blob()
-          saveBlob(blob, exportFileNameFromResponse(response))
-          setNotice(t('notice.exported', { count: ids.length }))
+          const fileName = exportFileNameFromResponse(response)
+          const meta = readExportMeta(response)
+          let savedName = fileName
+          let fallback = false
+          if (fileHandle !== null) {
+            savedName = await writeResponseToFileHandle(response, fileHandle)
+          } else {
+            const blob = await response.blob()
+            saveBlob(blob, fileName)
+            fallback = true
+          }
+          setExportOpen(false)
+          setExportPassword('')
+          setExportPasswordConfirm('')
+          setNotice(fallback
+            ? t('notice.exportedFallback', { file: savedName })
+            : t('notice.exportedDetailed', {
+              sessions: meta.sessions ?? ids.length,
+              artifacts: meta.artifacts ?? 0,
+              skipped: meta.skipped ?? 0,
+              file: savedName,
+            }))
         } catch (failure) {
-          setError(describeError(failure))
+          setExportError(describeError(failure))
         } finally {
           setExportBusy(false)
         }
@@ -1619,7 +1779,7 @@ window.__ModuleLoader__.load({
                 disabled: selectedCount === 0 || bulkBusy || exportBusy || busyId !== null || loading,
                 'aria-busy': exportBusy ? 'true' : undefined,
                 title: t('action.export'),
-                onClick: () => { void exportSelected(selectedVisibleIds) },
+                onClick: openExportDialog,
               }, exportBusy
                 ? h(React.Fragment, null,
                   h('span', { className: 'sm-spinner', 'aria-hidden': true }),
@@ -1668,6 +1828,76 @@ window.__ModuleLoader__.load({
               disabled: purgeText !== 'DELETE' || bulkBusy,
               onClick: confirmPurge,
             }, t('action.confirm'))))) : null,
+        exportOpen ? h('div', { className: 'sm-modal-backdrop', role: 'presentation' },
+          h('div', {
+            className: 'sm-modal',
+            role: 'dialog',
+            'aria-modal': 'true',
+            'aria-labelledby': 'sm-export-title',
+          },
+          h('h2', { id: 'sm-export-title', className: 'sm-modal-title' }, t('export.title')),
+          h('label', { className: 'sm-export-check' },
+            h('input', {
+              type: 'checkbox',
+              className: 'sm-checkbox',
+              checked: exportIncludeArtifacts,
+              disabled: exportBusy,
+              onChange: event => { setExportIncludeArtifacts(event.target.checked) },
+            }),
+            h('span', { className: 'sm-export-check-text' },
+              h('span', { className: 'sm-export-check-label' }, t('export.includeArtifacts')),
+              h('span', { className: 'sm-export-hint' }, t('export.includeArtifactsHint')))),
+          h('label', { className: 'sm-export-check' },
+            h('input', {
+              type: 'checkbox',
+              className: 'sm-checkbox',
+              checked: exportEncrypt,
+              disabled: exportBusy,
+              onChange: event => { setExportEncrypt(event.target.checked) },
+            }),
+            h('span', { className: 'sm-export-check-text' },
+              h('span', { className: 'sm-export-check-label' }, t('export.encrypt')))),
+          exportEncrypt ? h('div', { className: 'sm-export-passwords' },
+            h('label', { className: 'sm-modal-label', htmlFor: 'sm-export-password' }, t('export.password')),
+            h('input', {
+              id: 'sm-export-password',
+              className: 'sm-modal-input',
+              type: 'password',
+              value: exportPassword,
+              autoComplete: 'new-password',
+              disabled: exportBusy,
+              onChange: event => { setExportPassword(event.target.value) },
+            }),
+            h('label', { className: 'sm-modal-label', htmlFor: 'sm-export-password-confirm' }, t('export.passwordConfirm')),
+            h('input', {
+              id: 'sm-export-password-confirm',
+              className: 'sm-modal-input',
+              type: 'password',
+              value: exportPasswordConfirm,
+              autoComplete: 'new-password',
+              disabled: exportBusy,
+              onChange: event => { setExportPasswordConfirm(event.target.value) },
+            }),
+            h('p', { className: 'sm-export-hint' }, t('export.encryptHint'))) : null,
+          exportError !== null ? h('p', { className: 'sm-export-error', role: 'alert' }, exportError) : null,
+          h('div', { className: 'sm-modal-footer' },
+            h('button', {
+              type: 'button',
+              className: 'sm-btn',
+              disabled: exportBusy,
+              onClick: closeExportDialog,
+            }, t('action.cancel')),
+            h('button', {
+              type: 'button',
+              className: 'sm-btn sm-btn--primary',
+              disabled: exportBusy || loading,
+              'aria-busy': exportBusy ? 'true' : undefined,
+              onClick: () => { void confirmExport() },
+            }, exportBusy
+              ? h(React.Fragment, null,
+                h('span', { className: 'sm-spinner', 'aria-hidden': true }),
+                t('action.exporting'))
+              : t('action.export'))))) : null,
         detail ? h('div', { className: 'sm-modal-backdrop', role: 'presentation' },
           h('div', {
             className: 'sm-modal sm-modal--detail',
