@@ -553,8 +553,8 @@ window.__ModuleLoader__.load({
 .sm-actions .sm-btn.sm-action-icon-btn::after {
   content: attr(data-tooltip);
   position: absolute;
-  top: 50%;
-  right: calc(100% + 6px);
+  right: 0;
+  bottom: calc(100% + 6px);
   z-index: 20;
   padding: 4px 7px;
   border: 0.5px solid var(--dsw-alias-border-l2);
@@ -569,14 +569,14 @@ window.__ModuleLoader__.load({
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
-  transform: translate(2px, -50%);
+  transform: translate(0, 2px);
   transition: opacity 120ms ease, transform 120ms ease, visibility 120ms ease;
 }
 .sm-actions .sm-btn.sm-action-icon-btn:hover:not(:disabled)::after,
 .sm-actions .sm-btn.sm-action-icon-btn:focus-visible::after {
   opacity: 1;
   visibility: visible;
-  transform: translate(0, -50%);
+  transform: translate(0, 0);
 }
 .sm-actions .sm-btn--detail { color: var(--dsw-alias-label-primary); }
 .sm-actions .sm-btn--primary { color: var(--sm-business-text); }
@@ -750,9 +750,18 @@ window.__ModuleLoader__.load({
     }
 
     function trashIcon() {
-      return h('svg', { viewBox: '0 0 16 16', width: 13, height: 13, 'aria-hidden': true, focusable: 'false' },
-        h('path', { d: 'M3 4.5h10M6 4.5V3.2a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v1.3M4.4 4.5l.5 8.2a1.2 1.2 0 0 0 1.2 1.1h3.8a1.2 1.2 0 0 0 1.2-1.1l.5-8.2', fill: 'none', stroke: 'currentColor', strokeWidth: 1.4, strokeLinecap: 'round', strokeLinejoin: 'round' }),
-        h('path', { d: 'M6.6 7v4.2M9.4 7v4.2', fill: 'none', stroke: 'currentColor', strokeWidth: 1.2, strokeLinecap: 'round' }))
+      return h('svg', { viewBox: '0 0 16 16', width: 14, height: 14, 'aria-hidden': true, focusable: 'false' },
+        h('g', { transform: 'translate(8 8) scale(1.1) translate(-8 -8)' },
+          h('path', {
+            d: 'M3 4.5h10M6 4.5V3.2a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v1.3M4.4 4.5l.5 8.2a1.2 1.2 0 0 0 1.2 1.1h3.8a1.2 1.2 0 0 0 1.2-1.1l.5-8.2',
+            fill: 'none', stroke: 'currentColor', strokeWidth: 1.2, strokeLinecap: 'round', strokeLinejoin: 'round',
+            vectorEffect: 'non-scaling-stroke',
+          }),
+          h('path', {
+            d: 'M6.6 7v4.2M9.4 7v4.2',
+            fill: 'none', stroke: 'currentColor', strokeWidth: 1, strokeLinecap: 'round',
+            vectorEffect: 'non-scaling-stroke',
+          })))
     }
 
     function archiveIcon() {
