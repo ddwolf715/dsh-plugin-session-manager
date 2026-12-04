@@ -30,7 +30,7 @@ window.__ModuleLoader__.load({
         'export.includeArtifacts': '导出产物文件',
         'export.includeArtifactsHint': '打包会话中展示过的文件与会话引用的附件；不包含工作区源码。',
         'export.encrypt': '加密 ZIP',
-        'export.encryptHint': '使用标准 ZIP 加密（ZipCrypto），系统自带解压工具输入密码即可打开；文件名与目录结构仍可见，加密强度较弱。',
+        'export.encryptHint': '标准 ZIP 加密（ZipCrypto）；文件名与目录结构仍可见，加密强度较弱。',
         'export.password': '密码',
         'export.passwordConfirm': '确认密码',
         'export.passwordTooShort': '密码至少 8 个字符。',
@@ -139,7 +139,7 @@ window.__ModuleLoader__.load({
         'export.includeArtifacts': 'Include artifact files',
         'export.includeArtifactsHint': 'Bundles files presented in the session and referenced attachments; workspace source is excluded.',
         'export.encrypt': 'Encrypt ZIP',
-        'export.encryptHint': 'Uses standard ZIP encryption (ZipCrypto), so system archive tools can open it with the password. File names and folder structure remain visible; this encryption is weak.',
+        'export.encryptHint': 'Standard ZIP encryption (ZipCrypto). File names and folder structure remain visible; this encryption is weak.',
         'export.password': 'Password',
         'export.passwordConfirm': 'Confirm password',
         'export.passwordTooShort': 'The password must be at least 8 characters.',
@@ -732,7 +732,11 @@ window.__ModuleLoader__.load({
 .sm-export-check-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .sm-export-check-label { font-size: 13px; font-weight: 500; }
 .sm-export-hint { margin: 0; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 17px; }
-.sm-export-passwords { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--dsw-alias-border-tertiary, color-mix(in srgb, var(--dsw-alias-label-primary) 12%, transparent)); }
+.sm-export-passwords { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.sm-export-fields { display: flex; gap: 10px; }
+.sm-export-field { display: flex; flex: 1 1 0; flex-direction: column; min-width: 0; }
+.sm-export-field .sm-modal-label { margin: 0 0 4px; }
+.sm-export-field .sm-modal-input { height: 30px; padding: 0 8px; font-size: 12.5px; }
 .sm-export-error { margin: 12px 2px 0; color: var(--sm-danger-text); font-size: 12px; line-height: 18px; }
 @media (hover: hover) {
   .sm-row:hover { background: var(--dsw-alias-interactive-bg-hover-solid); }
@@ -1858,26 +1862,29 @@ window.__ModuleLoader__.load({
             h('span', { className: 'sm-export-check-text' },
               h('span', { className: 'sm-export-check-label' }, t('export.encrypt')))),
           exportEncrypt ? h('div', { className: 'sm-export-passwords' },
-            h('label', { className: 'sm-modal-label', htmlFor: 'sm-export-password' }, t('export.password')),
-            h('input', {
-              id: 'sm-export-password',
-              className: 'sm-modal-input',
-              type: 'password',
-              value: exportPassword,
-              autoComplete: 'new-password',
-              disabled: exportBusy,
-              onChange: event => { setExportPassword(event.target.value) },
-            }),
-            h('label', { className: 'sm-modal-label', htmlFor: 'sm-export-password-confirm' }, t('export.passwordConfirm')),
-            h('input', {
-              id: 'sm-export-password-confirm',
-              className: 'sm-modal-input',
-              type: 'password',
-              value: exportPasswordConfirm,
-              autoComplete: 'new-password',
-              disabled: exportBusy,
-              onChange: event => { setExportPasswordConfirm(event.target.value) },
-            }),
+            h('div', { className: 'sm-export-fields' },
+              h('div', { className: 'sm-export-field' },
+                h('label', { className: 'sm-modal-label', htmlFor: 'sm-export-password' }, t('export.password')),
+                h('input', {
+                  id: 'sm-export-password',
+                  className: 'sm-modal-input',
+                  type: 'password',
+                  value: exportPassword,
+                  autoComplete: 'new-password',
+                  disabled: exportBusy,
+                  onChange: event => { setExportPassword(event.target.value) },
+                })),
+              h('div', { className: 'sm-export-field' },
+                h('label', { className: 'sm-modal-label', htmlFor: 'sm-export-password-confirm' }, t('export.passwordConfirm')),
+                h('input', {
+                  id: 'sm-export-password-confirm',
+                  className: 'sm-modal-input',
+                  type: 'password',
+                  value: exportPasswordConfirm,
+                  autoComplete: 'new-password',
+                  disabled: exportBusy,
+                  onChange: event => { setExportPasswordConfirm(event.target.value) },
+                }))),
             h('p', { className: 'sm-export-hint' }, t('export.encryptHint'))) : null,
           exportError !== null ? h('p', { className: 'sm-export-error', role: 'alert' }, exportError) : null,
           h('div', { className: 'sm-modal-footer' },
