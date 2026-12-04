@@ -2503,7 +2503,7 @@ window.__ModuleLoader__.load({
             return []
           }
         }
-        const hiddenTrashIds = new Set(loadHiddenIds())
+        const hiddenTrashIds = new Set()
         function saveHiddenIds() {
           try {
             localStorage.setItem(HIDDEN_STORAGE_KEY, JSON.stringify([...hiddenTrashIds]))
@@ -2569,19 +2569,42 @@ window.__ModuleLoader__.load({
         const managerValue = { ctx, trashFilter }
         ctx.effect(() => sessionsService.list.subscribe(scheduleHiddenSync), 'session-manager: hide trashed sessions')
         syncHiddenSessions()
-        // Existing trash entries survive a reload; hydrate the filter once so
-        // they never surface as an ungrouped row after a page refresh.
-        void fetchJson('/session-manager/trash').then((data) => {
-          for (const group of Array.isArray(data.groups) ? data.groups : []) {
-            for (const session of Array.isArray(group.sessions) ? group.sessions : []) {
-              if (session && session.id) hiddenTrashIds.add(String(session.id))
-            }
-          }
-          saveHiddenIds()
-          syncHiddenSessions()
-        }).catch((failure) => {
-          console.warn('[session-manager] could not hydrate trashed sessions:', failure)
-        })
+        // The Host trash listing is authoritative. Rebuild the hidden set from it
+        // instead of trusting localStorage: a Session id trashed earlier and then
+        // restored or re-imported must not stay hidden. Re-run when the Session
+        // catalog changes because an import can reuse such an id.
+        let hydratePending = false
+        function hydrateHiddenFromTrash() {
+          if (hydratePending) return
+          hydratePending = true
+          queueMicrotask(() => {
+            hydratePending = false
+            void fetchJson('/session-manager/trash').then((data) => {
+              const previous = hiddenTrashIds.size
+              hiddenTrashIds.clear()
+              for (const group of Array.isArray(data.groups) ? data.groups : []) {
+                for (const session of Array.isArray(group.sessions) ? group.sessions : []) {
+                  if (session && session.id) hiddenTrashIds.add(String(session.id))
+                }
+              }
+              saveHiddenIds()
+              syncHiddenSessions()
+              if (previous > hiddenTrashIds.size) {
+                try {
+                  void sessionsService.refresh?.()
+                } catch {
+                  // Best effort; the next catalog pull re-adds the row.
+                }
+              }
+            }).catch((failure) => {
+              console.warn('[session-manager] could not hydrate trashed sessions:', failure)
+            })
+          })
+        }
+        ctx.effect(() => sessionsService.list.subscribe(() => {
+          if (hiddenTrashIds.size > 0) hydrateHiddenFromTrash()
+        }), 'session-manager: reconcile trashed sessions')
+        hydrateHiddenFromTrash()
 
         function SidebarEntry({ size = 16, active = false }) {
           return panelIcon(size, active)
