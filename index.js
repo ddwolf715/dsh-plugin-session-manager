@@ -972,6 +972,7 @@ const ZIP_EOCD_SIGNATURE = 0x06054b50
 const ZIP_FLAGS_STREAMED = 0x0808
 const ZIP_FLAGS_ENCRYPTED = 0x0801
 const ZIP_METHOD = 8
+const ZIP_FILE_ATTRIBUTES = ((0o100644 << 16) >>> 0)
 
 /** Standard CRC-32 table used by the ZIP encryption key schedule. */
 const CRC32_TABLE = (() => {
@@ -1921,7 +1922,7 @@ export async function writeZipArchive(entries, targetPath, options = {}) {
       header.writeUInt16LE(0, 32)
       header.writeUInt16LE(0, 34)
       header.writeUInt16LE(0, 36)
-      header.writeUInt32LE(0, 38)
+      header.writeUInt32LE(ZIP_FILE_ATTRIBUTES, 38)
       header.writeUInt32LE(item.offset, 42)
       await writeBuffer(header)
       await writeBuffer(item.nameBuffer)

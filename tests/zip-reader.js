@@ -77,6 +77,7 @@ export function readZip(buffer, options = {}) {
     const nameLength = buffer.readUInt16LE(cursor + 28)
     const extraLength = buffer.readUInt16LE(cursor + 30)
     const commentLength = buffer.readUInt16LE(cursor + 32)
+    const externalAttributes = buffer.readUInt32LE(cursor + 38)
     const localOffset = buffer.readUInt32LE(cursor + 42)
     const name = buffer.subarray(cursor + 46, cursor + 46 + nameLength).toString('utf8')
     if (buffer.readUInt32LE(localOffset) !== LOCAL_SIGNATURE) throw new Error(`bad local entry for ${name}`)
@@ -92,7 +93,7 @@ export function readZip(buffer, options = {}) {
     const data = method === 8 ? inflateRawSync(payload) : Buffer.from(payload)
     if (data.length !== uncompressedSize) throw new Error(`unexpected size for ${name}`)
     if ((crc32(data) >>> 0) !== checksum) throw new Error(`crc mismatch for ${name}`)
-    entries.push({ name, flags, method, crc: checksum, compressedSize, uncompressedSize, data })
+    entries.push({ name, flags, method, crc: checksum, compressedSize, uncompressedSize, externalAttributes, data })
     cursor += 46 + nameLength + extraLength + commentLength
   }
   return { entries }

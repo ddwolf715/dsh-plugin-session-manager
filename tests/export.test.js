@@ -39,6 +39,7 @@ test('writeZipArchive produces a readable ZIP32 archive', async (t) => {
   for (const entry of archive.entries) {
     assert.equal(entry.flags & 0x800, 0x800, `${entry.name} should carry the UTF-8 flag`)
     assert.equal(entry.flags & 0x08, 0x08, `${entry.name} should carry a data descriptor`)
+    assert.equal((entry.externalAttributes >>> 16) & 0o777, 0o644, `${entry.name} should be world-readable`)
   }
   assert.equal((await stat(archivePath)).size, info.size)
   assert.equal(info.entries, entries.length)
