@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Session manager",
-    "description": "Lists every workspace's sessions in a table and moves them to a trash area, with restore and permanent delete.",
+    "description": "Lists every workspace's sessions in a table and supports trash, session export (with artifacts and ZIP encryption), and session import from zip or extracted folders.",
     "detail": "docs/DETAIL.md"
   }
 }
