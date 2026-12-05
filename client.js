@@ -21,8 +21,6 @@ window.__ModuleLoader__.load({
         'trash.button': '回收站',
         'action.refresh': '刷新',
         'action.back': '返回会话列表',
-        'action.delete': '删除',
-        'action.deleteCount': '删除 ({count})',
         'action.export': '导出',
         'action.exportCount': '导出 ({count})',
         'action.exporting': '导出中…',
@@ -81,6 +79,11 @@ window.__ModuleLoader__.load({
         'action.close': '关闭',
         'action.restore': '还原',
         'action.restoreCount': '还原 ({count})',
+        'action.restoreSessions': '还原会话',
+        'action.restoreSessionsCount': '还原会话 ({count})',
+        'action.moveToTrash': '移入回收站',
+        'action.moveToTrashCount': '移入回收站 ({count})',
+        'action.purgeCount': '彻底删除 ({count})',
         'action.purge': '彻底删除',
         'action.confirm': '确认',
         'action.confirmPurge': '确认',
@@ -155,6 +158,8 @@ window.__ModuleLoader__.load({
         'error.badSessionId': '会话 ID 非法。',
         'notice.bulkRestored': '已还原 {count} 个会话。',
         'notice.bulkPurged': '已彻底删除 {count} 个会话。',
+        'menu.moveToTrash': '移入回收站',
+        'menu.moveToTrashFailed': '无法将会话移入回收站。',
         'notice.archived': '会话已归档。',
         'notice.unarchived': '会话已取消归档。',
         'error.bulkPartial': '成功 {ok} 个，失败 {failed} 个：{message}',
@@ -168,8 +173,6 @@ window.__ModuleLoader__.load({
         'trash.button': 'Trash',
         'action.refresh': 'Refresh',
         'action.back': 'Back to sessions',
-        'action.delete': 'Delete',
-        'action.deleteCount': 'Delete ({count})',
         'action.export': 'Export',
         'action.exportCount': 'Export ({count})',
         'action.exporting': 'Exporting…',
@@ -228,6 +231,11 @@ window.__ModuleLoader__.load({
         'action.close': 'Close',
         'action.restore': 'Restore',
         'action.restoreCount': 'Restore ({count})',
+        'action.restoreSessions': 'Restore sessions',
+        'action.restoreSessionsCount': 'Restore sessions ({count})',
+        'action.moveToTrash': 'Move to trash',
+        'action.moveToTrashCount': 'Move to trash ({count})',
+        'action.purgeCount': 'Purge ({count})',
         'action.purge': 'Purge',
         'action.confirm': 'Confirm',
         'action.confirmPurge': 'Confirm',
@@ -302,6 +310,8 @@ window.__ModuleLoader__.load({
         'error.badSessionId': 'Invalid session id.',
         'notice.bulkRestored': 'Restored {count} sessions.',
         'notice.bulkPurged': 'Permanently deleted {count} sessions.',
+        'menu.moveToTrash': 'Move to trash',
+        'menu.moveToTrashFailed': 'Could not move the session to the trash.',
         'notice.archived': 'Session archived.',
         'notice.unarchived': 'Session unarchived.',
         'error.bulkPartial': '{ok} succeeded, {failed} failed: {message}',
@@ -670,6 +680,44 @@ window.__ModuleLoader__.load({
   font-size: 11px;
   font-weight: 500;
 }
+.sm-actions .sm-btn.sm-action-icon-btn {
+  position: relative;
+  width: 26px;
+  min-width: 26px;
+  height: 26px;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+}
+.sm-actions .sm-btn.sm-action-icon-btn:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }
+.sm-actions .sm-btn.sm-action-icon-btn::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 6px);
+  z-index: 20;
+  padding: 4px 7px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: 6px;
+  background: var(--dsw-alias-bg-overlay);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.18);
+  color: var(--dsw-alias-label-primary);
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 16px;
+  white-space: nowrap;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translate(0, 2px);
+  transition: opacity 120ms ease, transform 120ms ease, visibility 120ms ease;
+}
+.sm-actions .sm-btn.sm-action-icon-btn:hover:not(:disabled)::after,
+.sm-actions .sm-btn.sm-action-icon-btn:focus-visible::after {
+  opacity: 1;
+  visibility: visible;
+  transform: translate(0, 0);
+}
 .sm-actions .sm-btn--detail { color: var(--dsw-alias-label-primary); }
 .sm-actions .sm-btn--primary { color: var(--sm-business-text); }
 .sm-actions .sm-btn--success { color: var(--sm-success-text); }
@@ -877,9 +925,125 @@ window.__ModuleLoader__.load({
     }
 
     function trashIcon() {
-      return h('svg', { viewBox: '0 0 16 16', width: 13, height: 13, 'aria-hidden': true, focusable: 'false' },
-        h('path', { d: 'M3 4.5h10M6 4.5V3.2a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v1.3M4.4 4.5l.5 8.2a1.2 1.2 0 0 0 1.2 1.1h3.8a1.2 1.2 0 0 0 1.2-1.1l.5-8.2', fill: 'none', stroke: 'currentColor', strokeWidth: 1.4, strokeLinecap: 'round', strokeLinejoin: 'round' }),
-        h('path', { d: 'M6.6 7v4.2M9.4 7v4.2', fill: 'none', stroke: 'currentColor', strokeWidth: 1.2, strokeLinecap: 'round' }))
+      return h('svg', { viewBox: '0 0 16 16', width: 14, height: 14, 'aria-hidden': true, focusable: 'false' },
+        h('g', { transform: 'translate(8 8) scale(1.1) translate(-8 -8)' },
+          h('path', {
+            d: 'M3 4.5h10M6 4.5V3.2a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v1.3M4.4 4.5l.5 8.2a1.2 1.2 0 0 0 1.2 1.1h3.8a1.2 1.2 0 0 0 1.2-1.1l.5-8.2',
+            fill: 'none', stroke: 'currentColor', strokeWidth: 1.2, strokeLinecap: 'round', strokeLinejoin: 'round',
+            vectorEffect: 'non-scaling-stroke',
+          }),
+          h('path', {
+            d: 'M6.6 7v4.2M9.4 7v4.2',
+            fill: 'none', stroke: 'currentColor', strokeWidth: 1, strokeLinecap: 'round',
+            vectorEffect: 'non-scaling-stroke',
+          })))
+    }
+
+    function archiveIcon() {
+      return h('svg', { viewBox: '0 0 16 16', width: 14, height: 14, 'aria-hidden': true, focusable: 'false', fill: 'none' },
+        h('path', {
+          d: 'M13.5 2.5H2.5C1.94772 2.5 1.5 2.94772 1.5 3.5V4.5C1.5 5.05228 1.94772 5.5 2.5 5.5H13.5C14.0523 5.5 14.5 5.05228 14.5 4.5V3.5C14.5 2.94772 14.0523 2.5 13.5 2.5Z',
+          stroke: 'currentColor', strokeWidth: 1.2, vectorEffect: 'non-scaling-stroke',
+        }),
+        h('path', {
+          d: 'M2.5 5.5V13.5C2.5 13.7652 2.60536 14.0196 2.79289 14.2071C2.98043 14.3946 3.23478 14.5 3.5 14.5H12.5C12.7652 14.5 13.0196 14.3946 13.2071 14.2071C13.3946 14.0196 13.5 13.7652 13.5 13.5V5.5',
+          stroke: 'currentColor', strokeWidth: 1.2, vectorEffect: 'non-scaling-stroke',
+        }),
+        h('path', {
+          d: 'M6.5 9.5H9.5',
+          stroke: 'currentColor', strokeWidth: 1.2, vectorEffect: 'non-scaling-stroke',
+        }))
+    }
+
+    function unarchiveIcon() {
+      return h('svg', { viewBox: '0 0 20 20', width: 14, height: 14, 'aria-hidden': true, focusable: 'false', fill: 'none' },
+        h('path', {
+          d: 'M15.8659 2.05975C17.2603 2.05995 18.3913 3.19096 18.3914 4.58527V5.4874C18.3914 6.02747 18.2192 6.52672 17.9303 6.93735C17.9336 6.96524 17.9388 6.99318 17.9388 7.02195V12.8884C17.9388 13.6345 17.9395 14.2379 17.8996 14.7254C17.8642 15.1593 17.7936 15.5499 17.6373 15.9141L17.5654 16.0685C17.278 16.6328 16.8405 17.1046 16.3038 17.434L16.0679 17.5661C15.66 17.7739 15.2196 17.8598 14.7237 17.9003C14.2362 17.9401 13.6327 17.9405 12.8867 17.9405H7.11122C6.36511 17.9405 5.76171 17.9401 5.27418 17.9003C4.84051 17.8649 4.44949 17.7952 4.08545 17.6391L3.93104 17.5661C3.36673 17.2785 2.89392 16.8414 2.56465 16.3044L2.43245 16.0685C2.22473 15.6608 2.13878 15.2211 2.09825 14.7254C2.05841 14.2379 2.05912 13.6345 2.05912 12.8884V7.02195C2.05912 6.99284 2.06422 6.96449 2.06758 6.93629C1.77931 6.52592 1.60858 6.02687 1.60858 5.4874V4.58527C1.60876 3.19084 2.73962 2.05975 4.1341 2.05975H15.8659ZM16.4984 7.92936C16.296 7.98169 16.0847 8.01288 15.8659 8.01291H4.1341C3.91478 8.01291 3.70246 7.98194 3.49955 7.92936V12.8884C3.49955 13.6582 3.50053 14.1927 3.53445 14.608C3.56769 15.0146 3.62923 15.244 3.71635 15.415L3.7925 15.5514C3.98339 15.8627 4.25749 16.1165 4.58464 16.2833L4.72529 16.3435C4.88095 16.3993 5.08638 16.4402 5.39158 16.4651C5.80685 16.4991 6.34138 16.5001 7.11122 16.5001H12.8867C13.6564 16.5001 14.1911 16.499 14.6063 16.4651C15.0128 16.432 15.2423 16.3703 15.4133 16.2833L15.5508 16.2061C15.8618 16.0152 16.116 15.7419 16.2827 15.415L16.3429 15.2732C16.3985 15.1177 16.4396 14.9128 16.4645 14.608C16.4985 14.1927 16.4984 13.6583 16.4984 12.8884V7.92936ZM4.1341 3.50019C3.53511 3.50019 3.0492 3.98631 3.04902 4.58527V5.4874C3.04902 6.08649 3.535 6.57248 4.1341 6.57248H15.8659C16.4648 6.57228 16.951 6.08638 16.951 5.4874V4.58527C16.9509 3.98644 16.4647 3.50038 15.8659 3.50019H4.1341Z',
+          fill: 'currentColor', fillRule: 'evenodd', clipRule: 'evenodd',
+        }),
+        h('path', {
+          d: 'M10 14.1V10.1M7.85 12.05L10 9.9L12.15 12.05',
+          stroke: 'currentColor', strokeWidth: 1.2, strokeLinecap: 'round', strokeLinejoin: 'round',
+        }))
+    }
+
+    function detailIcon() {
+      return h('svg', { viewBox: '0 0 16 16', width: 14, height: 14, 'aria-hidden': true, focusable: 'false', fill: 'none' },
+        h('path', {
+          d: 'M1.5 8C3.36 4.41 5.52 2.63 8 2.63C10.48 2.63 12.64 4.41 14.5 8C12.64 11.59 10.48 13.37 8 13.37C5.52 13.37 3.36 11.59 1.5 8Z',
+          stroke: 'currentColor', strokeWidth: 1.2, vectorEffect: 'non-scaling-stroke',
+        }),
+        h('circle', {
+          cx: 8, cy: 8, r: 2.25,
+          stroke: 'currentColor', strokeWidth: 1.2, vectorEffect: 'non-scaling-stroke',
+        }))
+    }
+
+    function restoreIcon() {
+      return h('svg', { viewBox: '0 0 16 16', width: 14, height: 14, 'aria-hidden': true, focusable: 'false', fill: 'none' },
+        h('path', {
+          d: 'M3.2 6.6 6.5 3.3M3.2 6.6l3.3 3.3',
+          stroke: 'currentColor', strokeWidth: 1.4, strokeLinecap: 'round', strokeLinejoin: 'round',
+        }),
+        h('path', {
+          d: 'M3.2 6.6h5.8a3.3 3.3 0 0 1 0 6.6H6.4',
+          stroke: 'currentColor', strokeWidth: 1.4, strokeLinecap: 'round',
+        }))
+    }
+
+    function purgeIcon() {
+      return h('svg', { viewBox: '0 0 16 16', width: 14, height: 14, 'aria-hidden': true, focusable: 'false', fill: 'none' },
+        h('g', { transform: 'translate(8 8) scale(1.1) translate(-8 -8)' },
+          h('path', {
+            d: 'M3 4.5h10M6 4.5V3.2a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v1.3M4.4 4.5l.5 8.2a1.2 1.2 0 0 0 1.2 1.1h3.8a1.2 1.2 0 0 0 1.2-1.1l.5-8.2',
+            stroke: 'currentColor', strokeWidth: 1.2, strokeLinecap: 'round', strokeLinejoin: 'round',
+            vectorEffect: 'non-scaling-stroke',
+          }),
+          h('path', {
+            d: 'M6.4 7.2 9.6 10.4M9.6 7.2 6.4 10.4',
+            stroke: 'currentColor', strokeWidth: 1.2, strokeLinecap: 'round',
+            vectorEffect: 'non-scaling-stroke',
+          })))
+    }
+
+    function importIcon() {
+      return h('svg', { viewBox: '0 0 16 16', width: 14, height: 14, 'aria-hidden': true, focusable: 'false', fill: 'none' },
+        h('path', {
+          d: 'M8 2v7.4M5.2 6.6 8 9.4l2.8-2.8',
+          stroke: 'currentColor', strokeWidth: 1.3, strokeLinecap: 'round', strokeLinejoin: 'round',
+        }),
+        h('path', {
+          d: 'M2.7 10.4v1.9a1.2 1.2 0 0 0 1.2 1.2h8.2a1.2 1.2 0 0 0 1.2-1.2v-1.9',
+          stroke: 'currentColor', strokeWidth: 1.3, strokeLinecap: 'round',
+        }))
+    }
+
+    function exportIcon() {
+      return h('svg', { viewBox: '0 0 16 16', width: 14, height: 14, 'aria-hidden': true, focusable: 'false', fill: 'none' },
+        h('path', {
+          d: 'M8 9.4V2M5.2 4.8 8 2l2.8 2.8',
+          stroke: 'currentColor', strokeWidth: 1.3, strokeLinecap: 'round', strokeLinejoin: 'round',
+        }),
+        h('path', {
+          d: 'M2.7 10.4v1.9a1.2 1.2 0 0 0 1.2 1.2h8.2a1.2 1.2 0 0 0 1.2-1.2v-1.9',
+          stroke: 'currentColor', strokeWidth: 1.3, strokeLinecap: 'round',
+        }))
+    }
+
+    function confirmIcon() {
+      return h('svg', { viewBox: '0 0 16 16', width: 14, height: 14, 'aria-hidden': true, focusable: 'false', fill: 'none' },
+        h('path', {
+          d: 'M3 8.5 6.2 11.7 13 4.9',
+          stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round',
+        }))
+    }
+
+    function cancelIcon() {
+      return h('svg', { viewBox: '0 0 16 16', width: 14, height: 14, 'aria-hidden': true, focusable: 'false', fill: 'none' },
+        h('path', {
+          d: 'M4 4 12 12M12 4 4 12',
+          stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round',
+        }))
     }
 
     function backIcon() {
@@ -1215,6 +1379,7 @@ window.__ModuleLoader__.load({
       }, [describeError])
 
       React.useEffect(() => { void load() }, [load])
+      React.useEffect(() => manager.onReload(() => { void load() }), [manager, load])
 
       React.useEffect(() => {
         if (notice === null) return undefined
@@ -1927,31 +2092,32 @@ window.__ModuleLoader__.load({
           h('td', { className: 'sm-cell sm-actions' },
             h('button', {
               type: 'button',
-              className: 'sm-btn sm-btn--detail',
+              className: 'sm-btn sm-btn--detail sm-action-icon-btn',
               disabled,
-              title: t('action.detail'),
+              'data-tooltip': t('action.detail'),
+              'aria-label': t('action.detail'),
               onClick: () => { openDetail(group, session) },
-            }, t('action.detail')),
+            }, detailIcon()),
             h('button', {
               type: 'button',
-              className: `sm-btn${session.archived ? ' sm-btn--success' : ' sm-btn--primary'}`,
+              className: `sm-btn sm-action-icon-btn${session.archived ? ' sm-btn--success' : ' sm-btn--primary'}`,
               disabled,
-              title: session.archived ? t('action.unarchive') : t('action.archive'),
+              'data-tooltip': session.archived ? t('action.unarchive') : t('action.archive'),
               'aria-label': session.archived ? t('action.unarchive') : t('action.archive'),
               onClick: () => { void toggleArchive(session) },
             }, busy && (busyAction === 'archive' || busyAction === 'unarchive')
               ? h('span', { className: 'sm-spinner', 'aria-hidden': true })
-              : (session.archived ? t('action.unarchive') : t('action.archive'))),
+              : (session.archived ? unarchiveIcon() : archiveIcon())),
             h('button', {
               type: 'button',
-              className: 'sm-btn sm-btn--danger',
+              className: 'sm-btn sm-btn--danger sm-action-icon-btn',
               disabled,
-              title: t('action.delete'),
-              'aria-label': t('action.delete'),
+              'data-tooltip': t('menu.moveToTrash'),
+              'aria-label': t('menu.moveToTrash'),
               onClick: () => { void mutate(session.id, 'trash', () => t('notice.deleted')) },
             }, busy && busyAction === 'trash'
               ? h('span', { className: 'sm-spinner', 'aria-hidden': true })
-              : t('action.delete'))))
+              : trashIcon())))
       }
 
       function trashRow(session, group) {
@@ -1989,16 +2155,17 @@ window.__ModuleLoader__.load({
           h('td', { className: 'sm-cell sm-actions' },
             confirming ? null : h('button', {
               type: 'button',
-              className: 'sm-btn sm-btn--detail',
+              className: 'sm-btn sm-btn--detail sm-action-icon-btn',
               disabled,
-              title: t('action.detail'),
+              'data-tooltip': t('action.detail'),
+              'aria-label': t('action.detail'),
               onClick: () => { openDetail(group, session) },
-            }, t('action.detail')),
+            }, detailIcon()),
             confirming ? null : h('button', {
               type: 'button',
-              className: 'sm-btn sm-btn--primary',
+              className: 'sm-btn sm-btn--primary sm-action-icon-btn',
               disabled,
-              title: t('action.restore'),
+              'data-tooltip': t('action.restore'),
               'aria-label': t('action.restore'),
               onClick: () => {
                 void mutate(session.id, 'restore', result => result.rehomed
@@ -2007,29 +2174,35 @@ window.__ModuleLoader__.load({
               },
             }, busy && busyAction === 'restore'
               ? h('span', { className: 'sm-spinner', 'aria-hidden': true })
-              : t('action.restore')),
+              : restoreIcon()),
             confirming
               ? h(React.Fragment, null,
                 h('button', {
                   type: 'button',
-                  className: 'sm-btn sm-btn--danger',
+                  className: 'sm-btn sm-btn--danger sm-action-icon-btn',
                   disabled,
-                  title: t('action.confirmPurge'),
+                  'data-tooltip': t('action.purge'),
+                  'aria-label': t('action.purge'),
                   onClick: () => { void mutate(session.id, 'purge', () => t('notice.purged')) },
-                }, t('action.confirmPurge')),
+                }, busy && busyAction === 'purge'
+                  ? h('span', { className: 'sm-spinner', 'aria-hidden': true })
+                  : confirmIcon()),
                 h('button', {
                   type: 'button',
-                  className: 'sm-btn',
+                  className: 'sm-btn sm-action-icon-btn',
                   disabled,
+                  'data-tooltip': t('action.cancel'),
+                  'aria-label': t('action.cancel'),
                   onClick: () => { setConfirmPurgeId(null) },
-                }, t('action.cancel')))
+                }, cancelIcon()))
               : h('button', {
                 type: 'button',
-                className: 'sm-btn sm-btn--danger',
+                className: 'sm-btn sm-btn--danger sm-action-icon-btn',
                 disabled,
-                title: t('action.delete'),
+                'data-tooltip': t('action.purge'),
+                'aria-label': t('action.purge'),
                 onClick: () => { setConfirmPurgeId(session.id) },
-              }, t('action.delete'))))
+              }, purgeIcon())))
       }
 
       const rows = groups.flatMap((group) => {
@@ -2170,33 +2343,35 @@ window.__ModuleLoader__.load({
                 onClick: () => {
                   void bulkMutate('restore', selectedVisibleIds, count => t('notice.bulkRestored', { count }))
                 },
-              }, selectedCount > 0 ? t('action.restoreCount', { count: selectedCount }) : t('action.restore')),
+              }, restoreIcon(),
+              selectedCount > 0 ? t('action.restoreSessionsCount', { count: selectedCount }) : t('action.restoreSessions')),
               h('button', {
                 type: 'button',
                 className: `sm-btn${selectedCount > 0 ? ' sm-btn--danger' : ''}`,
                 disabled: selectedCount === 0 || bulkBusy || busyId !== null || loading,
                 onClick: openPurgeDialog,
-              }, selectedCount > 0 ? t('action.deleteCount', { count: selectedCount }) : t('action.delete')))
+              }, purgeIcon(),
+              selectedCount > 0 ? t('action.purgeCount', { count: selectedCount }) : t('action.purge')))
             : h(React.Fragment, null,
               h('button', {
                 type: 'button',
                 className: 'sm-btn',
                 disabled: loading || busyId !== null || bulkBusy || exportBusy || importBusy,
-                title: t('action.import'),
                 onClick: openImportDialog,
-              }, t('action.import')),
+              }, importIcon(), t('action.import')),
               h('button', {
                 type: 'button',
                 className: 'sm-btn',
                 disabled: selectedCount === 0 || bulkBusy || exportBusy || busyId !== null || loading,
                 'aria-busy': exportBusy ? 'true' : undefined,
-                title: t('action.export'),
                 onClick: openExportDialog,
               }, exportBusy
                 ? h(React.Fragment, null,
                   h('span', { className: 'sm-spinner', 'aria-hidden': true }),
                   t('action.exporting'))
-                : (selectedCount > 0 ? t('action.exportCount', { count: selectedCount }) : t('action.export'))),
+                : h(React.Fragment, null,
+                  exportIcon(),
+                  selectedCount > 0 ? t('action.exportCount', { count: selectedCount }) : t('action.export'))),
               h('button', {
                 type: 'button',
                 className: `sm-btn${selectedCount > 0 ? ' sm-btn--danger' : ''}`,
@@ -2205,7 +2380,8 @@ window.__ModuleLoader__.load({
                 onClick: () => {
                   void bulkMutate('trash', selectedVisibleIds, count => t('notice.bulkDeleted', { count }))
                 },
-              }, selectedCount > 0 ? t('action.deleteCount', { count: selectedCount }) : t('action.delete')))),
+              }, trashIcon(),
+              selectedCount > 0 ? t('action.moveToTrashCount', { count: selectedCount }) : t('action.moveToTrash')))),
         h('main', { className: 'sm-body', 'aria-busy': loading ? 'true' : 'false' }, body),
         purgeOpen ? h('div', { className: 'sm-modal-backdrop', role: 'presentation' },
           h('div', {
@@ -2483,7 +2659,7 @@ window.__ModuleLoader__.load({
     const ManagerContext = React.createContext(null)
 
     return {
-      inject: ['slots', 'locale', 'sessions', 'workspaces', 'uiWorkspace', 'remote', 'remote.session'],
+      inject: ['slots', 'locale', 'sessions', 'workspaces', 'uiWorkspace', 'remote', 'remote.session', 'contextMenus'],
       apply(ctx) {
         const t = ctx.locale.bind(NS)
         for (const [localeId, dict] of Object.entries(DICTS)) {
@@ -2566,7 +2742,63 @@ window.__ModuleLoader__.load({
             saveHiddenIds()
           },
         }
-        const managerValue = { ctx, trashFilter }
+        const reloadListeners = new Set()
+        function requestReload() {
+          for (const listener of [...reloadListeners]) {
+            try {
+              listener()
+            } catch (failure) {
+              console.warn('[session-manager] panel reload failed:', failure)
+            }
+          }
+        }
+        async function refreshSidebarWorkspace(workspaceId) {
+          if (!workspaceId) return
+          try {
+            const snapshot = ctx.workspaces.list.getSnapshot()
+            const workspace = snapshot.items.find(item => String(item.workspaceId) === String(workspaceId))
+            if (workspace === undefined) return
+            // Re-apply the same title. The Host performs no write, but its unary
+            // reply re-installs this Workspace in the client model, so the left
+            // sidebar rebuilds that workspace group from fresh Host state.
+            await ctx.workspaces.rename(workspaceId, workspace.title)
+          } catch (failure) {
+            console.warn('[session-manager] sidebar workspace refresh failed:', failure)
+          }
+        }
+        async function refreshSessions() {
+          try {
+            await ctx.sessions.refresh()
+          } catch (failure) {
+            console.warn('[session-manager] session list refresh failed:', failure)
+          }
+        }
+        /**
+         * Move one Session's storage into the plugin trash, hide it from the
+         * client catalog, and refresh both the sidebar and an open panel.
+         * @param {string} sessionId - Session to trash.
+         * @returns {Promise<object>} the Host answer.
+         */
+        async function deleteSessionToTrash(sessionId) {
+          const result = await fetchJson('/session-manager/trash', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ sessionId }),
+          })
+          trashFilter.add(sessionId)
+          if (result.workspaceId) await refreshSidebarWorkspace(result.workspaceId)
+          await refreshSessions()
+          requestReload()
+          return result
+        }
+        const managerValue = {
+          ctx,
+          trashFilter,
+          onReload(listener) {
+            reloadListeners.add(listener)
+            return () => { reloadListeners.delete(listener) }
+          },
+        }
         ctx.effect(() => sessionsService.list.subscribe(scheduleHiddenSync), 'session-manager: hide trashed sessions')
         syncHiddenSessions()
         // The Host trash listing is authoritative. Rebuild the hidden set from it
@@ -2605,6 +2837,43 @@ window.__ModuleLoader__.load({
           if (hiddenTrashIds.size > 0) hydrateHiddenFromTrash()
         }), 'session-manager: reconcile trashed sessions')
         hydrateHiddenFromTrash()
+
+        ctx.slots.inject('contextMenu.icon', () => ctx.slots.register({
+          name: 'contextMenu.icon',
+          key: 'session-manager.trash',
+        }, function SessionManagerTrashMenuIcon() {
+          return trashIcon()
+        }))
+
+        if (ctx.contextMenus !== undefined) {
+          ctx.effect(() => ctx.contextMenus.register({
+            id: 'session-manager.move-to-trash',
+            target: 'session',
+            order: 610,
+            observe: () => [ctx.locale],
+            resolve: target => [{
+              id: 'moveToTrash',
+              label: t('menu.moveToTrash'),
+              icon: { key: 'session-manager.trash' },
+              danger: true,
+              afterContent: true,
+              failureLabel: t('menu.moveToTrashFailed'),
+              run: async () => {
+                try {
+                  await deleteSessionToTrash(target.sessionId)
+                  ctx.contextMenus.notify?.(t('notice.deleted'), true)
+                } catch (failure) {
+                  const code = failure?.code ?? failure?.rpcError?.code
+                  const key = code ? ERROR_KEYS[code] : undefined
+                  const message = key
+                    ? t(key)
+                    : t('error.fallback', { message: failure instanceof Error ? failure.message : String(failure) })
+                  ctx.contextMenus.notify?.(message)
+                }
+              },
+            }],
+          }), 'session-manager: session delete menu')
+        }
 
         function SidebarEntry({ size = 16, active = false }) {
           return panelIcon(size, active)
