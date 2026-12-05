@@ -15,7 +15,7 @@ function sha256Hex(buffer) {
   return createHash('sha256').update(buffer).digest('hex')
 }
 
-function buildFixture({ encrypted = false, password } = {}) {
+function buildFixture({ encrypted = false, password, extraEvents = [] } = {}) {
   const oldWorkspace = '/old/source-workspace'
   const sessionId = 'session-import-a'
   const noteContent = Buffer.from('# imported notes\n')
@@ -27,6 +27,7 @@ function buildFixture({ encrypted = false, password } = {}) {
   const events = [
     { type: 'deliverables/presented', data: { turn: 1, files: [{ path: `${oldWorkspace}/notes.md`, description: 'notes' }] } },
     { type: 'tool/call', data: { turn: 1, step: 1, callId: 'call-1', name: 'bash', arguments: JSON.stringify({ command: `cd ${oldWorkspace} && cat notes.md && cat ${externalSourcePath}`, description: 'read' }) } },
+    ...extraEvents,
   ]
   const sessionJsonl = `${events.map(event => JSON.stringify(event)).join('\n')}\n`
   const manifest = {
@@ -104,6 +105,11 @@ async function createFixtureServer(workspacePaths) {
   const ctx = {
     effect(callback) { callback() },
     logger: { warn() {} },
+    // The target Host advertises only the configured presets here; the
+    // experimental "auto" preset needs a live integration.
+    get(name) {
+      return name === 'permissionPresets' ? { names: ['workspace-write', 'danger-full-access', 'read-only'] } : undefined
+    },
     webServer: { register(definition) { handler = definition.handler; return () => {} } },
     workspaceRegistry: {
       list() { return workspaces },
@@ -223,6 +229,34 @@ test('imports a ZIP package and rewrites references', async (t) => {
   assert.deepEqual(fixtureServer.state.attached, [fixture.sessionId])
   assert.deepEqual(fixtureServer.state.archived, [fixture.sessionId])
   assert.deepEqual(fixtureServer.state.pinned, [fixture.sessionId])
+})
+
+test('drops a permission preset the target Host cannot restore', async (t) => {
+  const fixture = buildFixture({
+    extraEvents: [
+      { type: 'permission/preset', data: { preset: 'auto' } },
+      { type: 'sandbox/mode', data: { mode: 'danger-full-access' } },
+    ],
+  })
+  const zipBuffer = await buildZip(fixture)
+  const targetPath = await makeWorkspace()
+  const fixtureServer = await createFixtureServer([targetPath])
+  t.after(() => fixtureServer.close())
+
+  const uploaded = await fixtureServer.upload(zipBuffer)
+  const inspected = await fixtureServer.postJson('/session-manager/import/inspect', { kind: 'zip', token: uploaded.data.token })
+  const applied = await fixtureServer.postJson('/session-manager/import/apply', {
+    token: uploaded.data.token,
+    selections: [{ groupKey: inspected.data.groups[0].key, workspaceId: fixtureServer.workspaces[0].id, sessionIds: [fixture.sessionId] }],
+  })
+  assert.equal(applied.status, 200)
+  assert.equal(applied.data.imported.length, 1)
+  assert.equal(applied.data.failed.length, 0)
+  assert.ok(applied.data.warnings.some(warning => warning.code === 'import-permission-preset-dropped'))
+  const record = fixtureServer.state.sessions.get(fixture.sessionId)
+  assert.equal(record.events.some(event => event.type === 'permission/preset'), false)
+  // The knob events stay, so the session's effective permissions are preserved.
+  assert.equal(record.events.some(event => event.type === 'sandbox/mode'), true)
 })
 
 test('imports an extracted folder', async (t) => {

@@ -2160,6 +2160,29 @@ export function rewriteImportEvent(event, mapping) {
 }
 
 /**
+ * Preset names this Host can restore right now.
+ *
+ * A durable `permission/preset` is only portable while the target Host
+ * advertises the same name. The experimental `auto` preset, for example,
+ * exists only while the auto-review integration is live; resuming a log that
+ * names it otherwise fails ("cannot restore preset \"auto\" without its active
+ * integration") and DSH disposes the freshly opened session, which also drops
+ * its sidebar row until the next Host restart.
+ * @param {import('@deepseek-ai/cordis').Context} ctx - Host context.
+ * @returns {Set<string> | undefined} available preset names, or undefined when the service is absent.
+ */
+export function availablePermissionPresetNames(ctx) {
+  try {
+    const service = typeof ctx?.get === 'function' ? ctx.get('permissionPresets') : undefined
+    const names = service?.names
+    if (Array.isArray(names)) return new Set(names.map(name => String(name)))
+  } catch {
+    // The preset registry is optional; without it keep the source intent as-is.
+  }
+  return undefined
+}
+
+/**
  * Receive one raw ZIP upload and keep it for inspection.
  * @param {import('node:http').IncomingMessage} request - request stream.
  * @returns {Promise<{token: string, bytes: number}>} uploaded archive token.
@@ -2715,6 +2738,10 @@ async function importOneSession(ctx, tokenEntry, item, workspacePaths, externalP
   const sourceText = (await readPackageFile(tokenEntry, `sessions/${session.id}/session.jsonl`)).toString('utf8')
   const header = { ...(session.header || {}), id: session.id, cwd: workspace.path }
   const mapping = { workspacePaths, externalPaths }
+  // Only presets the target Host advertises can be restored; a log naming a
+  // preset whose integration is not active here cannot be resumed at all.
+  const availablePresets = availablePermissionPresetNames(ctx)
+  const droppedPermissionPresets = new Set()
   let writer
   try {
     writer = await ctx.sessionPersistence.create(header, { inheritedEventCount: session.inheritedEventCount })
@@ -2727,7 +2754,15 @@ async function importOneSession(ctx, tokenEntry, item, workspacePaths, externalP
       } catch {
         throw new ActionError('import-source-invalid', 'A session log line is not valid JSON.', 400)
       }
-      batch.push(rewriteImportEvent(event, mapping))
+      const rewritten = rewriteImportEvent(event, mapping)
+      if (rewritten?.type === 'permission/preset' && availablePresets !== undefined) {
+        const preset = rewritten.data?.preset
+        if (typeof preset !== 'string' || !availablePresets.has(preset)) {
+          droppedPermissionPresets.add(String(preset))
+          continue
+        }
+      }
+      batch.push(rewritten)
       if (batch.length >= 200) {
         await writer.append(batch)
         batch = []
@@ -2805,6 +2840,7 @@ async function importOneSession(ctx, tokenEntry, item, workspacePaths, externalP
     await removeImportedSession(ctx, session.id)
     throw error instanceof ActionError ? error : new ActionError('import-attach-failed', error instanceof Error ? error.message : String(error), 500)
   }
+  return { droppedPermissionPresets: [...droppedPermissionPresets] }
 }
 
 /**
@@ -2884,8 +2920,15 @@ async function applyImport(ctx, body) {
       const sourceWorkspacePath = typeof item.session.workspace?.path === 'string' ? item.session.workspace.path : (typeof item.session.header?.cwd === 'string' ? item.session.header.cwd : '')
       const workspacePaths = sourceWorkspacePath !== '' && sourceWorkspacePath !== item.workspace.path ? [[sourceWorkspacePath, item.workspace.path]] : []
       try {
-        await importOneSession(ctx, tokenEntry, item, workspacePaths, externalBySession.get(item.session.id) || [])
+        const outcome = await importOneSession(ctx, tokenEntry, item, workspacePaths, externalBySession.get(item.session.id) || [])
         imported.push({ id: item.session.id, title: item.session.title, workspaceId: String(item.workspace.id) })
+        if (Array.isArray(outcome?.droppedPermissionPresets) && outcome.droppedPermissionPresets.length > 0) {
+          warnings.push({
+            code: 'import-permission-preset-dropped',
+            sessionId: item.session.id,
+            message: `Session "${item.session.title || item.session.id}" referenced permission preset(s) ${outcome.droppedPermissionPresets.join(', ')} that this DSH cannot restore; the imported log omits them so the session stays openable.`,
+          })
+        }
       } catch (error) {
         failed.push({ id: item.session.id, code: error.code || 'import-session-failed', message: error.message })
       }
