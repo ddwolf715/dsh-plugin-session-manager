@@ -70,6 +70,10 @@ window.__ModuleLoader__.load({
         'import.conflict.keep.hint': '旧会话会分配新的会话 ID，两个会话都会保留。',
         'import.conflict.trash': '导入到回收站',
         'import.conflict.trash.hint': '本地会话保持不变，新导入的会话会放入回收站。',
+        'import.compare.identical': '与本地会话一致，无须导入。',
+        'import.compare.newer': '导入内容较新。',
+        'import.compare.older': '导入内容较旧。',
+        'import.compare.branch': '内容已分叉。',
         'import.resultConflictNew': '「{title}」：旧会话已分配新 ID {id} 并移入回收站。',
         'import.resultConflictKeep': '「{title}」：旧会话已分配新 ID {id}。',
         'import.resultConflictTrash': '「{title}」：新会话已放入回收站（ID {id}）。',
@@ -237,6 +241,10 @@ window.__ModuleLoader__.load({
         'import.conflict.keep.hint': 'The existing session will get a new session ID; both sessions are kept.',
         'import.conflict.trash': 'Import to the trash',
         'import.conflict.trash.hint': 'The local session stays unchanged; the imported session goes to the trash.',
+        'import.compare.identical': 'Identical to the local session; no import needed.',
+        'import.compare.newer': 'The imported content is newer.',
+        'import.compare.older': 'The imported content is older.',
+        'import.compare.branch': 'The histories have diverged.',
         'import.resultConflictNew': '"{title}": the existing session got new id {id} and was moved to the trash.',
         'import.resultConflictKeep': '"{title}": the existing session got new id {id}.',
         'import.resultConflictTrash': '"{title}": the imported session was placed in the trash (id {id}).',
@@ -930,11 +938,13 @@ window.__ModuleLoader__.load({
 .sm-import-session-meta { flex: none; color: var(--dsw-alias-label-secondary); font-size: 11px; white-space: nowrap; }
 .sm-import-existing { flex: none; color: var(--dsw-alias-label-tertiary); font-size: 11px; }
 .sm-import-session--conflict { padding: 6px 8px; border-radius: 7px; background: var(--dsw-alias-bg-layer-2); border: 0.5px solid var(--dsw-alias-border-l1); }
-.sm-import-session--unselected .sm-import-conflict { opacity: 0.62; }
+.sm-import-session--unselected .sm-import-conflict-options { opacity: 0.62; }
 .sm-import-conflict { display: flex; flex-direction: column; gap: 4px; padding-left: 23px; }
 .sm-import-conflict-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.sm-import-conflict-title { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; }
 .sm-import-conflict-label { flex: none; color: var(--dsw-alias-label-secondary); font-size: 11.5px; }
-.sm-import-conflict-options { display: inline-flex; align-items: stretch; gap: 2px; padding: 2px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 7px; background: var(--dsw-alias-bg-layer-1); }
+.sm-import-conflict-status { color: var(--dsw-alias-label-tertiary); font-size: 10.5px; line-height: 15px; }
+.sm-import-conflict-options { display: inline-flex; flex: none; align-items: stretch; gap: 2px; padding: 2px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 7px; background: var(--dsw-alias-bg-layer-1); }
 .sm-import-conflict-option { appearance: none; margin: 0; padding: 2px 8px; border: 0; border-radius: 5px; background: transparent; color: var(--dsw-alias-label-secondary); font: inherit; font-size: 11px; line-height: 16px; white-space: nowrap; cursor: pointer; }
 .sm-import-conflict-option:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
 .sm-import-conflict-option:focus-visible { outline: 2px solid var(--sm-accent); outline-offset: 1px; }
@@ -1776,7 +1786,13 @@ window.__ModuleLoader__.load({
         const selected = {}
         for (const group of preview?.groups || []) {
           selected[group.key] = (Array.isArray(group.sessions) ? group.sessions : [])
-            .filter(session => session.exists !== true)
+            .filter(session => {
+              if (session.exists !== true) return true
+              // A newer package copy or a diverged history is worth importing;
+              // identical or older copies stay unselected by default.
+              const kind = session.compare?.kind
+              return kind === 'newer' || kind === 'branch'
+            })
             .map(session => session.id)
         }
         return selected
@@ -1786,7 +1802,11 @@ window.__ModuleLoader__.load({
         const conflicts = {}
         for (const group of preview?.groups || []) {
           for (const session of Array.isArray(group.sessions) ? group.sessions : []) {
-            if (session.exists === true) conflicts[session.id] = 'keep'
+            if (session.exists !== true) continue
+            const kind = session.compare?.kind
+            conflicts[session.id] = kind === 'newer'
+              ? 'new'
+              : (kind === 'branch' ? 'keep' : (kind === 'identical' || kind === 'older' ? 'trash' : 'keep'))
           }
         }
         return conflicts
@@ -2563,6 +2583,8 @@ window.__ModuleLoader__.load({
                 h('div', { className: 'sm-import-sessions' }, group.sessions.map(session => {
                   const checked = selectedForGroup.includes(session.id)
                   const conflictMode = session.exists === true ? (importConflicts[session.id] || 'keep') : null
+                  const compareKind = session.exists === true ? session.compare?.kind : null
+                  const compareNote = compareKind === 'unknown' ? null : compareKind
                   const mainRow = h('label', { className: 'sm-import-session-main', key: 'main' },
                     h('input', {
                       type: 'checkbox',
@@ -2584,7 +2606,9 @@ window.__ModuleLoader__.load({
                     mainRow,
                     h('div', { className: 'sm-import-conflict' },
                       h('div', { className: 'sm-import-conflict-head' },
-                        h('span', { className: 'sm-import-conflict-label' }, t('import.conflictLabel')),
+                        h('div', { className: 'sm-import-conflict-title' },
+                          h('span', { className: 'sm-import-conflict-label' }, t('import.conflictLabel')),
+                          compareNote ? h('span', { className: 'sm-import-conflict-status' }, t('import.compare.' + compareNote)) : null),
                         h('div', { className: 'sm-import-conflict-options', role: 'group', 'aria-label': t('import.conflictLabel') },
                           IMPORT_CONFLICT_MODES.map(mode => h('button', {
                             key: mode,
@@ -2595,7 +2619,7 @@ window.__ModuleLoader__.load({
                             disabled: importBusy,
                             onClick: () => { chooseImportConflict(group.key, session.id, mode) },
                           }, t('import.conflict.' + mode))))),
-                      h('p', { className: 'sm-import-conflict-hint' }, t('import.conflict.' + conflictMode + '.hint'))))
+                      checked ? h('p', { className: 'sm-import-conflict-hint' }, t('import.conflict.' + conflictMode + '.hint')) : null))
                 }))
               )
             })),

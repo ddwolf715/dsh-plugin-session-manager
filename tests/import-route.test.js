@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url'
 
 const TEST_HOME = await mkdtemp(join(tmpdir(), 'sm-import-home-'))
 process.env.DSH_HOME = TEST_HOME
-const { apply, writeZipArchive } = await import('../index.js')
+const { apply, writeZipArchive, rewriteImportEvent } = await import('../index.js')
 after(() => rm(TEST_HOME, { recursive: true, force: true }))
 const PLUGIN_TRASH = fileURLToPath(new URL('../trash', import.meta.url))
 const createdTrashIds = new Set()
@@ -243,12 +243,12 @@ async function makeWorkspace() {
   return path
 }
 
-async function seedExistingSession(server, { id, title, cwd, events = [], archived = false, pinned = false }) {
+async function seedExistingSession(server, { id, title, cwd, events = [], archived = false, pinned = false, createdAt = 12345 }) {
   const header = {
     type: 'session',
     version: 4,
     id,
-    createdAt: 12345,
+    createdAt,
     cwd,
     isSeeded: false,
     delegationDepth: 0,
@@ -281,6 +281,19 @@ async function readTrashEntry(id) {
   const directory = join(PLUGIN_TRASH, id)
   const meta = JSON.parse(await readFile(join(directory, 'trash-meta.json'), 'utf8'))
   return { directory, meta }
+}
+
+function packageSessionEvents(fixture) {
+  const entry = fixture.entries.find(candidate => candidate.name === 'sessions/' + fixture.sessionId + '/session.jsonl')
+  return entry.data.trim().split('\n').filter(line => line !== '').map(line => JSON.parse(line))
+}
+
+function rewrittenSessionEvents(fixture, targetPath) {
+  const externalTarget = join(TEST_HOME, 'imported-files', fixture.externalSha, 'dsh-import-external.txt')
+  return packageSessionEvents(fixture).map(event => rewriteImportEvent(event, {
+    workspacePaths: [[fixture.oldWorkspace, targetPath]],
+    externalPaths: [[fixture.externalSourcePath, externalTarget]],
+  }))
 }
 
 test('imports a ZIP package and rewrites references', async (t) => {
@@ -526,6 +539,7 @@ test('imports a duplicate as a new session while keeping both', async (t) => {
   const uploaded = await fixtureServer.upload(zipBuffer)
   const inspected = await fixtureServer.postJson('/session-manager/import/inspect', { kind: 'zip', token: uploaded.data.token })
   assert.equal(inspected.data.groups[0].sessions[0].exists, true)
+  assert.equal(inspected.data.groups[0].sessions[0].compare.kind, 'branch')
   const applied = await fixtureServer.postJson('/session-manager/import/apply', {
     token: uploaded.data.token,
     selections: [{ groupKey: inspected.data.groups[0].key, workspaceId: fixtureServer.workspaces[0].id, sessionIds: [fixture.sessionId] }],
@@ -653,4 +667,64 @@ test('restores the original id when the replacement import fails after a rekey',
   assert.equal(record.header.id, fixture.sessionId)
   assert.equal(record.events[0].data.message.content[0].text, 'local history')
   assert.deepEqual(fixtureServer.workspaces[0].sessionIds, [fixture.sessionId])
+})
+
+test('preview marks an identical local session for skipping', async (t) => {
+  const fixture = buildFixture()
+  const zipBuffer = await buildZip(fixture)
+  const targetPath = await makeWorkspace()
+  const fixtureServer = await createFixtureServer([targetPath])
+  t.after(() => fixtureServer.close())
+  await seedExistingSession(fixtureServer, {
+    id: fixture.sessionId,
+    title: 'Local copy',
+    cwd: targetPath,
+    createdAt: 1,
+    events: rewrittenSessionEvents(fixture, targetPath),
+  })
+  const uploaded = await fixtureServer.upload(zipBuffer)
+  const inspected = await fixtureServer.postJson('/session-manager/import/inspect', { kind: 'zip', token: uploaded.data.token })
+  const session = inspected.data.groups[0].sessions[0]
+  assert.equal(session.exists, true)
+  assert.equal(session.compare.kind, 'identical')
+})
+
+test('preview marks a longer package history as newer', async (t) => {
+  const fixture = buildFixture()
+  const zipBuffer = await buildZip(fixture)
+  const targetPath = await makeWorkspace()
+  const fixtureServer = await createFixtureServer([targetPath])
+  t.after(() => fixtureServer.close())
+  const localEvents = rewrittenSessionEvents(fixture, targetPath)
+  localEvents.pop()
+  await seedExistingSession(fixtureServer, {
+    id: fixture.sessionId,
+    title: 'Local copy',
+    cwd: targetPath,
+    createdAt: 1,
+    events: localEvents,
+  })
+  const uploaded = await fixtureServer.upload(zipBuffer)
+  const inspected = await fixtureServer.postJson('/session-manager/import/inspect', { kind: 'zip', token: uploaded.data.token })
+  assert.equal(inspected.data.groups[0].sessions[0].compare.kind, 'newer')
+})
+
+test('preview marks a longer local history as older', async (t) => {
+  const fixture = buildFixture()
+  const zipBuffer = await buildZip(fixture)
+  const targetPath = await makeWorkspace()
+  const fixtureServer = await createFixtureServer([targetPath])
+  t.after(() => fixtureServer.close())
+  const localEvents = rewrittenSessionEvents(fixture, targetPath)
+  localEvents.push({ type: 'assistant/message', data: { message: { role: 'assistant', content: [] } } })
+  await seedExistingSession(fixtureServer, {
+    id: fixture.sessionId,
+    title: 'Local copy',
+    cwd: targetPath,
+    createdAt: 1,
+    events: localEvents,
+  })
+  const uploaded = await fixtureServer.upload(zipBuffer)
+  const inspected = await fixtureServer.postJson('/session-manager/import/inspect', { kind: 'zip', token: uploaded.data.token })
+  assert.equal(inspected.data.groups[0].sessions[0].compare.kind, 'older')
 })

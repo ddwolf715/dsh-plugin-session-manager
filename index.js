@@ -19,6 +19,7 @@ import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { Readable, Transform, Writable } from 'node:stream'
 import { finished, pipeline } from 'node:stream/promises'
+import { isDeepStrictEqual } from 'node:util'
 import { crc32, createDeflateRaw, inflateRawSync } from 'node:zlib'
 import { fileURLToPath } from 'node:url'
 
@@ -50,6 +51,10 @@ const MAX_IMPORT_ENTRY_BYTES = 512 * 1024 * 1024
 const IMPORTED_FILES_DIR = join(DSH_HOME, 'imported-files')
 const IMPORT_BACKUP_DIRNAME = '.dsh-import-backup'
 const IMPORT_CONFLICT_MODES = new Set(['new', 'keep', 'trash'])
+// Content comparison is a preview convenience: refuse to read enormous logs so
+// inspecting a package stays fast and bounded.
+const MAX_IMPORT_COMPARE_EVENTS = 20000
+const MAX_IMPORT_COMPARE_BYTES = 16 * 1024 * 1024
 const IMPORT_TOKENS = new Map()
 const PACKAGE_META = JSON.parse(readFileSync(join(PLUGIN_DIR, 'package.json'), 'utf8'))
 
@@ -2442,6 +2447,180 @@ async function readPackageFile(tokenEntry, name) {
 }
 
 /**
+ * Read the uncompressed size of one package event log without extracting it.
+ * @param {Record<string, any>} tokenEntry - import token.
+ * @param {string} eventPath - package path of the log.
+ * @returns {Promise<number | undefined>} byte size, or undefined when unknown.
+ */
+async function importEventFileSize(tokenEntry, eventPath) {
+  if (tokenEntry.kind === 'zip') {
+    const entry = tokenEntry.zipEntries?.get(eventPath)
+    return entry === undefined ? undefined : Number(entry.uncompressedSize)
+  }
+  try {
+    return (await stat(join(tokenEntry.rootDir, eventPath))).size
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * Compare the portable header fields of a local session and a package session.
+ * The package header is expected to be imported with the local cwd, so the
+ * source cwd is normalized to it before comparison.
+ * @param {Record<string, any>} localHeader - stored local header.
+ * @param {Record<string, any>} importedHeader - manifest header.
+ * @param {string} localCwd - local header cwd.
+ * @param {string} sourceCwd - package workspace/cwd.
+ * @param {number} localInherited - local inherited event count.
+ * @param {number} importedInherited - package inherited event count.
+ * @returns {boolean} true when the portable header matches.
+ */
+function compareImportHeader(localHeader, importedHeader, localCwd, sourceCwd, localInherited, importedInherited) {
+  const sameString = (left, right) => (typeof left === 'string' ? left : '') === (typeof right === 'string' ? right : '')
+  const sameNumber = (left, right) => {
+    const normalizedLeft = Number.isFinite(Number(left)) ? Number(left) : null
+    const normalizedRight = Number.isFinite(Number(right)) ? Number(right) : null
+    return normalizedLeft === normalizedRight
+  }
+  if (!sameNumber(localHeader.createdAt, importedHeader.createdAt)) return false
+  if (Boolean(localHeader.isSeeded) !== Boolean(importedHeader.isSeeded)) return false
+  if (localInherited !== importedInherited) return false
+  if (!sameString(localHeader.parentSession, importedHeader.parentSession)) return false
+  if (!sameString(localHeader.origin, importedHeader.origin)) return false
+  if (!sameNumber(localHeader.delegationDepth ?? 0, importedHeader.delegationDepth ?? 0)) return false
+  if (!sameString(localHeader.agentPreset, importedHeader.agentPreset)) return false
+  const importedCwd = typeof importedHeader.cwd === 'string' ? importedHeader.cwd : ''
+  const normalizedImportedCwd = sourceCwd !== '' && localCwd !== '' && importedCwd === sourceCwd ? localCwd : importedCwd
+  return sameString(localHeader.cwd, normalizedImportedCwd)
+}
+
+/**
+ * Compare one existing local session with the package copy of the same id.
+ *
+ * The comparison replays the package log through the same path and permission
+ * preset transformations the real import applies, using the local session cwd
+ * as the destination. It then walks both histories:
+ * - identical: both event sequences and portable headers match;
+ * - newer: the local sequence is a prefix of the package sequence;
+ * - older: the package sequence is a prefix of the local sequence;
+ * - branch: both histories share a prefix but one or both then diverge.
+ * "unknown" means the log was too large, unreadable, or could not be compared;
+ * callers should keep the conservative no-auto-default behavior in that case.
+ * @param {import('@deepseek-ai/cordis').Context} ctx - Host context.
+ * @param {Record<string, any>} tokenEntry - import token.
+ * @param {Record<string, any>} session - grouped manifest session.
+ * @param {Record<string, any>} snapshot - local persistence snapshot.
+ * @returns {Promise<{kind: 'identical' | 'newer' | 'older' | 'branch' | 'unknown'}>} comparison.
+ */
+async function compareImportSession(ctx, tokenEntry, session, snapshot) {
+  if (snapshot?.location?.path === undefined) return { kind: 'unknown' }
+  const importedHeader = session.header !== null && typeof session.header === 'object' ? session.header : {}
+  const eventFile = Array.isArray(session.files)
+    ? session.files.find(file => file?.role === 'events' && typeof file.path === 'string')
+    : undefined
+  const eventPath = eventFile?.path || 'sessions/' + session.id + '/session.jsonl'
+  if (Number(session.eventCount) > MAX_IMPORT_COMPARE_EVENTS) return { kind: 'unknown' }
+  const declaredSize = Number(eventFile?.size)
+  if (Number.isFinite(declaredSize) && declaredSize > MAX_IMPORT_COMPARE_BYTES) return { kind: 'unknown' }
+  const actualSize = await importEventFileSize(tokenEntry, eventPath).catch(() => undefined)
+  if (actualSize !== undefined && actualSize > MAX_IMPORT_COMPARE_BYTES) return { kind: 'unknown' }
+
+  const localHeader = snapshot.header !== null && typeof snapshot.header === 'object' ? snapshot.header : {}
+  const localCwd = typeof localHeader.cwd === 'string' ? localHeader.cwd : ''
+  const sourceCwd = typeof session.workspace?.path === 'string' && session.workspace.path !== ''
+    ? session.workspace.path
+    : (typeof importedHeader.cwd === 'string' ? importedHeader.cwd : '')
+  const localDirectory = dirname(snapshot.location.path)
+
+  const externalPaths = []
+  const artifactPaths = []
+  for (const file of Array.isArray(session.files) ? session.files : []) {
+    if (file === null || typeof file !== 'object') continue
+    if (file.role === 'external-file'
+      && typeof file.sourcePath === 'string' && file.sourcePath !== ''
+      && typeof file.sha256 === 'string' && file.sha256 !== '') {
+      const name = importSafeFileName(file.sourcePath) || file.sha256
+      externalPaths.push([file.sourcePath, join(IMPORTED_FILES_DIR, file.sha256, name)])
+      continue
+    }
+    if (file.role === 'artifact' && typeof file.sourcePath === 'string' && file.sourcePath !== '' && typeof file.path === 'string') {
+      const prefix = 'sessions/' + session.id + '/artifacts/'
+      if (!file.path.startsWith(prefix)) continue
+      const relativePath = importRelativePath(file.path.slice(prefix.length))
+      artifactPaths.push([file.sourcePath, join(localDirectory, 'artifacts', relativePath)])
+    }
+  }
+  const workspacePaths = sourceCwd !== '' && localCwd !== '' && sourceCwd !== localCwd ? [[sourceCwd, localCwd]] : []
+  const mapping = { workspacePaths, externalPaths: [...externalPaths, ...artifactPaths] }
+
+  const availablePresets = availablePermissionPresetNames(ctx)
+  const buffer = await readPackageFile(tokenEntry, eventPath)
+  if (buffer.length > MAX_IMPORT_COMPARE_BYTES) return { kind: 'unknown' }
+  const importedEvents = []
+  for (const line of buffer.toString('utf8').split('\n')) {
+    if (line.trim() === '') continue
+    let event
+    try {
+      event = JSON.parse(line)
+    } catch {
+      return { kind: 'unknown' }
+    }
+    const rewritten = rewriteImportEvent(event, mapping)
+    if (rewritten?.type === 'permission/preset' && availablePresets !== undefined) {
+      const preset = rewritten.data?.preset
+      if (typeof preset !== 'string' || !availablePresets.has(preset)) continue
+    }
+    importedEvents.push(rewritten)
+    if (importedEvents.length > MAX_IMPORT_COMPARE_EVENTS) return { kind: 'unknown' }
+  }
+
+  let reader
+  try {
+    reader = await ctx.sessionPersistence.open(session.id, 'read')
+  } catch {
+    return { kind: 'unknown' }
+  }
+  try {
+    const localInherited = Number(reader.inheritedEventCount) || 0
+    const importedInherited = Number(session.inheritedEventCount) || 0
+    const headerMatches = compareImportHeader(localHeader, importedHeader, localCwd, sourceCwd, localInherited, importedInherited)
+    let offset = 0
+    let index = 0
+    let localCount = 0
+    let diverged = false
+    let localHasExtra = false
+    for (;;) {
+      const result = await reader.read(offset, 250)
+      const events = Array.isArray(result?.events) ? result.events : []
+      if (events.length === 0) break
+      for (const event of events) {
+        localCount += 1
+        if (index >= importedEvents.length) {
+          localHasExtra = true
+          break
+        }
+        if (!isDeepStrictEqual(event, importedEvents[index])) {
+          diverged = true
+          break
+        }
+        index += 1
+        if (localCount > MAX_IMPORT_COMPARE_EVENTS) return { kind: 'unknown' }
+      }
+      if (diverged || localHasExtra) break
+      offset += events.length
+    }
+    if (localCount > MAX_IMPORT_COMPARE_EVENTS) return { kind: 'unknown' }
+    if (diverged || !headerMatches) return { kind: 'branch' }
+    if (localHasExtra) return { kind: 'older' }
+    if (index < importedEvents.length) return { kind: 'newer' }
+    return { kind: 'identical' }
+  } finally {
+    await reader.close().catch(() => {})
+  }
+}
+
+/**
  * Inspect one import source and build the preview.
  * @param {import('@deepseek-ai/cordis').Context} ctx - Host context.
  * @param {Record<string, any>} body - inspect request.
@@ -2483,6 +2662,13 @@ async function inspectImport(ctx, body) {
       for (const session of group.sessions) {
         const snapshot = await ctx.sessionPersistence.stat(session.id).catch(() => undefined)
         session.exists = snapshot?.location?.path !== undefined
+        if (session.exists) {
+          try {
+            session.compare = await compareImportSession(ctx, tokenEntry, session, snapshot)
+          } catch {
+            session.compare = { kind: 'unknown' }
+          }
+        }
       }
       const counts = { workspaceFiles: 0, externalFiles: 0, attachments: 0, missingFiles: 0 }
       for (const session of group.sessions) {
