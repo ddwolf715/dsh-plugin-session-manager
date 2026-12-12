@@ -49,6 +49,7 @@ const MAX_IMPORT_ENTRIES = 5000
 const MAX_IMPORT_ENTRY_BYTES = 512 * 1024 * 1024
 const IMPORTED_FILES_DIR = join(DSH_HOME, 'imported-files')
 const IMPORT_BACKUP_DIRNAME = '.dsh-import-backup'
+const IMPORT_CONFLICT_MODES = new Set(['new', 'keep', 'trash'])
 const IMPORT_TOKENS = new Map()
 const PACKAGE_META = JSON.parse(readFileSync(join(PLUGIN_DIR, 'package.json'), 'utf8'))
 
@@ -150,7 +151,7 @@ async function handleRequest(ctx, trashRoot, request, response, serialize) {
     }
     if (method === 'POST' && url.pathname === `${ROUTE_PREFIX}/import/apply`) {
       const body = await readBody(request, EXPORT_BODY_LIMIT)
-      respond(response, 200, { ok: true, ...(await serialize(() => applyImport(ctx, body))) })
+      respond(response, 200, { ok: true, ...(await serialize(() => applyImport(ctx, trashRoot, body))) })
       return
     }
     if (method === 'POST' && url.pathname === `${ROUTE_PREFIX}/import/cancel`) {
@@ -532,9 +533,10 @@ async function listTrash(ctx, trashRoot) {
  * @param {import('@deepseek-ai/cordis').Context} ctx - Host context.
  * @param {string} trashRoot - absolute trash directory.
  * @param {unknown} rawId - requested Session id.
+ * @param {{title?: string}} [options] - optional metadata overrides.
  * @returns {Promise<{workspaceId: string | null}>} operation result.
  */
-async function trashSession(ctx, trashRoot, rawId) {
+async function trashSession(ctx, trashRoot, rawId, options = {}) {
   const id = requireSessionId(rawId)
   // Use the same activity waterfall that gates DSH's own archive action:
   // an idle Agent (DSH keeps one per loaded Session) is not activity, while a
@@ -563,7 +565,9 @@ async function trashSession(ctx, trashRoot, rawId) {
   const primary = memberships[0]
   const archived = registry.archivedSessionIds.includes(id)
   const pinned = registry.pinnedSessionIds.includes(id)
-  const title = (await readTitles(ctx, [id])).get(id) || ''
+  const title = typeof options?.title === 'string' && options.title !== ''
+    ? options.title
+    : (await readTitles(ctx, [id])).get(id) || ''
   const workspaceEntries = primary?.path === undefined
     ? []
     : await workspaceEntriesFor(ctx, id, primary.path)
@@ -2727,7 +2731,7 @@ async function removeImportedSession(ctx, id) {
  * Import one session log with rewritten references.
  * @param {import('@deepseek-ai/cordis').Context} ctx - Host context.
  * @param {Record<string, any>} tokenEntry - import token.
- * @param {{session: Record<string, any>, workspace: Record<string, any>}} item - import item.
+ * @param {{session: Record<string, any>, workspace: Record<string, any>, targetId?: string}} item - import item.
  * @param {Array<[string, string]>} workspacePaths - workspace path mapping.
  * @param {Array<[string, string]>} externalPaths - external path mapping.
  * @returns {Promise<void>} resolution after the session is attached.
@@ -2735,8 +2739,12 @@ async function removeImportedSession(ctx, id) {
 async function importOneSession(ctx, tokenEntry, item, workspacePaths, externalPaths) {
   const session = item.session
   const workspace = item.workspace
+  // A conflict resolution may import the package under an id that differs from
+  // the manifest id: "trash" keeps the local session untouched and uses a fresh
+  // id, while package entries always stay addressed by the manifest id.
+  const targetId = typeof item.targetId === 'string' && item.targetId !== '' ? item.targetId : session.id
   const sourceText = (await readPackageFile(tokenEntry, `sessions/${session.id}/session.jsonl`)).toString('utf8')
-  const header = { ...(session.header || {}), id: session.id, cwd: workspace.path }
+  const header = { ...(session.header || {}), id: targetId, cwd: workspace.path }
   const mapping = { workspacePaths, externalPaths }
   // Only presets the target Host advertises can be restored; a log naming a
   // preset whose integration is not active here cannot be resumed at all.
@@ -2774,7 +2782,7 @@ async function importOneSession(ctx, tokenEntry, item, workspacePaths, externalP
     writer = undefined
   } catch (error) {
     if (writer !== undefined) await writer.close().catch(() => {})
-    await removeImportedSession(ctx, session.id)
+    await removeImportedSession(ctx, targetId)
     throw error instanceof ActionError ? error : new ActionError('import-session-failed', error instanceof Error ? error.message : String(error), 500)
   }
   let attachedWorkspace = workspace
@@ -2785,7 +2793,7 @@ async function importOneSession(ctx, tokenEntry, item, workspacePaths, externalP
     if (typeof ctx.sessionPersistence.open === 'function') {
       let handle
       try {
-        handle = await ctx.sessionPersistence.open(session.id, 'read')
+        handle = await ctx.sessionPersistence.open(targetId, 'read')
         const read = await handle.read(0)
         if (!Array.isArray(read?.events)) throw new Error('the persisted session log returned no event list')
       } catch (error) {
@@ -2803,26 +2811,26 @@ async function importOneSession(ctx, tokenEntry, item, workspacePaths, externalP
     const isAttached = () => ctx.workspaceRegistry.list().some(candidate =>
       String(candidate.id) === String(workspace.id)
       && Array.isArray(candidate.sessionIds)
-      && candidate.sessionIds.includes(session.id))
-    await attachedWorkspace.attachSession(session.id)
+      && candidate.sessionIds.includes(targetId))
+    await attachedWorkspace.attachSession(targetId)
     if (!isAttached()) {
       await new Promise(resolve => setTimeout(resolve, 50))
       if (typeof ctx.workspaceRegistry.get === 'function') {
         const retry = ctx.workspaceRegistry.get(String(workspace.id))
         if (retry !== undefined) {
           attachedWorkspace = retry
-          await retry.attachSession(session.id)
+          await retry.attachSession(targetId)
         }
       }
       if (!isAttached()) {
         throw new ActionError('import-attach-failed', `The session could not be attached to the target workspace: ${workspace.path}`, 500)
       }
     }
-    if (session.archived) await ctx.workspaceRegistry.archiveSession(session.id).catch(() => {})
-    if (session.pinned) await ctx.workspaceRegistry.pinSession(session.id).catch(() => {})
+    if (session.archived) await ctx.workspaceRegistry.archiveSession(targetId).catch(() => {})
+    if (session.pinned) await ctx.workspaceRegistry.pinSession(targetId).catch(() => {})
     const artifacts = session.files.filter(file => file.role === 'artifact')
     if (artifacts.length > 0) {
-      const snapshot = await ctx.sessionPersistence.stat(session.id)
+      const snapshot = await ctx.sessionPersistence.stat(targetId)
       if (snapshot?.location?.path !== undefined) {
         const sessionDirectory = dirname(snapshot.location.path)
         for (const artifact of artifacts) {
@@ -2836,20 +2844,310 @@ async function importOneSession(ctx, tokenEntry, item, workspacePaths, externalP
       }
     }
   } catch (error) {
-    if (typeof attachedWorkspace.detachSession === 'function') await attachedWorkspace.detachSession(session.id).catch(() => {})
-    await removeImportedSession(ctx, session.id)
+    if (typeof attachedWorkspace.detachSession === 'function') await attachedWorkspace.detachSession(targetId).catch(() => {})
+    if (session.archived) await ctx.workspaceRegistry.unarchiveSession(targetId).catch(() => {})
+    if (session.pinned) await ctx.workspaceRegistry.unpinSession(targetId).catch(() => {})
+    await removeImportedSession(ctx, targetId)
     throw error instanceof ActionError ? error : new ActionError('import-attach-failed', error instanceof Error ? error.message : String(error), 500)
   }
   return { droppedPermissionPresets: [...droppedPermissionPresets] }
 }
 
 /**
+ * Whether one entry in a session-owned directory belongs to the persistence
+ * backend (the log generation or its lock) rather than to session payloads.
+ * @param {string} name - directory entry name.
+ * @returns {boolean} true for storage-owned entries.
+ */
+function isSessionStorageEntry(name) {
+  return name === 'session.lock' || /^session(?:\.[^/]+)?\.jsonl(?:\.zstd)?$/u.test(name)
+}
+
+/**
+ * Copy non-log payloads (artifacts and any other session-owned files) from one
+ * session directory to another. Replaying a log never carries these files.
+ * @param {string} fromDirectory - source session directory.
+ * @param {string} toDirectory - destination session directory.
+ * @returns {Promise<void>} resolution after every payload is copied.
+ */
+async function copySessionExtras(fromDirectory, toDirectory) {
+  const entries = await readdir(fromDirectory, { withFileTypes: true }).catch(() => [])
+  for (const entry of entries) {
+    if (isSessionStorageEntry(entry.name)) continue
+    await cp(join(fromDirectory, entry.name), join(toDirectory, entry.name), {
+      recursive: true,
+      force: false,
+      errorOnExist: true,
+    })
+  }
+}
+
+/**
+ * Allocate a fresh session id that is free in storage, the trash, and the
+ * projection cache. DSH session ids conventionally use the session-<uuid> form.
+ * @param {import('@deepseek-ai/cordis').Context} ctx - Host context.
+ * @param {string} trashRoot - absolute trash directory.
+ * @returns {Promise<string>} unused session id.
+ */
+async function allocateImportSessionId(ctx, trashRoot) {
+  for (let attempt = 0; attempt < 32; attempt += 1) {
+    const id = 'session-' + randomUUID()
+    const snapshot = await ctx.sessionPersistence.stat(id).catch(() => undefined)
+    if (snapshot?.location?.path !== undefined) continue
+    if (await pathExists(join(trashRoot, id))) continue
+    if (await pathExists(join(PROJECTION_CACHE_DIR, id + '.json'))) continue
+    return id
+  }
+  throw new ActionError('import-session-id-failed', 'Could not allocate a new session id.', 500)
+}
+
+/**
+ * Validate the caller's per-session conflict choices.
+ * @param {unknown} value - conflictResolutions request field.
+ * @returns {Map<string, 'new' | 'keep' | 'trash'>} id to resolution.
+ */
+function normalizeImportConflictResolutions(value) {
+  const resolutions = new Map()
+  if (value === undefined || value === null) return resolutions
+  if (typeof value !== 'object' || Array.isArray(value)) {
+    throw new ActionError('import-conflict-invalid', 'The conflict resolutions must be an object.', 400)
+  }
+  for (const [rawId, rawMode] of Object.entries(value)) {
+    const id = requireSessionId(rawId)
+    if (typeof rawMode !== 'string' || !IMPORT_CONFLICT_MODES.has(rawMode)) {
+      throw new ActionError('import-conflict-invalid', 'Unknown conflict resolution for session "' + id + '".', 400)
+    }
+    resolutions.set(id, rawMode)
+  }
+  return resolutions
+}
+
+/**
+ * Replace one existing session with a replayed generation under a fresh id,
+ * preserving its header metadata, event log, artifacts, archive/pin state, and
+ * Workspace memberships. The old generation is removed only after the
+ * replacement is attached, so a failure leaves the original recoverable.
+ * @param {import('@deepseek-ai/cordis').Context} ctx - Host context.
+ * @param {string} sourceId - existing session id.
+ * @param {string} targetId - fresh session id.
+ * @returns {Promise<{id: string, title: string}>} the replacement identity.
+ */
+async function rekeySession(ctx, sourceId, targetId) {
+  const source = requireSessionId(sourceId)
+  const target = requireSessionId(targetId)
+  if (source === target) {
+    throw new ActionError('import-conflict-rekey-failed', 'The replacement session id must differ from the existing one.', 500)
+  }
+  const snapshot = await ctx.sessionPersistence.stat(source)
+  if (snapshot?.location?.path === undefined) {
+    throw new ActionError('import-session-missing', 'The existing session storage was not found.', 404)
+  }
+  // A live in-memory Session still owns a writer for the old id; swapping its
+  // storage underneath it would leave the sidebar pointing at stale state.
+  try {
+    const live = typeof ctx.get === 'function' ? ctx.get('sessions')?.get?.(source) : undefined
+    if (live !== undefined) {
+      throw new ActionError('import-session-live', 'This session is currently open. Close it before replacing it.', 409)
+    }
+  } catch (error) {
+    if (error instanceof ActionError) throw error
+  }
+  if (typeof ctx.waterfall === 'function') {
+    const activity = await ctx.waterfall(
+      'workspace/session-activity',
+      { sessionId: source },
+      () => Promise.resolve([]),
+    )
+    if (activity.length > 0) {
+      const kinds = activity.map(entry => entry.kind).join(', ')
+      throw new ActionError(
+        'import-session-active',
+        'This session still has running work (' + kinds + '). Stop it before replacing it.',
+        409,
+      )
+    }
+  }
+
+  const registry = ctx.workspaceRegistry
+  const memberships = registry.list().filter(workspace =>
+    Array.isArray(workspace.sessionIds) && workspace.sessionIds.includes(source))
+  const archivedIds = Array.isArray(registry.archivedSessionIds) ? registry.archivedSessionIds : []
+  const pinnedIds = Array.isArray(registry.pinnedSessionIds) ? registry.pinnedSessionIds : []
+  const archived = archivedIds.includes(source)
+  const pinned = pinnedIds.includes(source)
+  const title = (await readTitles(ctx, [source])).get(source) || ''
+  const sourceDirectory = dirname(snapshot.location.path)
+  const sourceCache = join(PROJECTION_CACHE_DIR, source + '.json')
+  const targetCache = join(PROJECTION_CACHE_DIR, target + '.json')
+  const hasCache = await pathExists(sourceCache)
+  if (await pathExists(targetCache)) {
+    throw new ActionError('import-conflict-rekey-failed', 'The new session id already has a cached projection.', 409)
+  }
+
+  let reader
+  let writer
+  let created = false
+  let copiedCache = false
+  const attached = []
+  const detached = []
+  let targetArchived = false
+  let targetPinned = false
+  let sourceUnarchived = false
+  let sourceUnpinned = false
+
+  const cleanupTarget = async () => {
+    for (const workspace of attached) {
+      await workspace.detachSession(target).catch(() => {})
+    }
+    if (targetPinned) await registry.unpinSession(target).catch(() => {})
+    if (targetArchived) await registry.unarchiveSession(target).catch(() => {})
+    if (copiedCache) await moveFile(targetCache, sourceCache).catch(() => {})
+    if (created) await removeImportedSession(ctx, target)
+  }
+
+  try {
+    reader = await ctx.sessionPersistence.open(source, 'read')
+    const inheritedEventCount = Number(reader.inheritedEventCount) || 0
+    writer = await ctx.sessionPersistence.create(
+      { ...reader.header, id: target },
+      { inheritedEventCount },
+    )
+    created = true
+    let offset = 0
+    for (;;) {
+      const result = await reader.read(offset, 250)
+      const events = Array.isArray(result?.events) ? result.events : []
+      if (events.length === 0) break
+      await writer.append(events)
+      offset += events.length
+    }
+    await writer.flush()
+    await writer.close()
+    writer = undefined
+    await reader.close()
+    reader = undefined
+
+    // Validate the replacement through the same replay contract as an import,
+    // then carry over every payload the log does not encode (artifacts).
+    if (typeof ctx.sessionPersistence.open === 'function') {
+      const handle = await ctx.sessionPersistence.open(target, 'read')
+      try {
+        const read = await handle.read(0)
+        if (!Array.isArray(read?.events)) throw new Error('the rekeyed session log returned no event list')
+      } finally {
+        await handle.close().catch(() => {})
+      }
+    }
+    const targetSnapshot = await ctx.sessionPersistence.stat(target)
+    if (targetSnapshot?.location?.path === undefined) {
+      throw new Error('the rekeyed session has no storage location')
+    }
+    await copySessionExtras(sourceDirectory, dirname(targetSnapshot.location.path))
+
+    if (hasCache) {
+      await mkdir(PROJECTION_CACHE_DIR, { recursive: true })
+      await moveFile(sourceCache, targetCache)
+      copiedCache = true
+    }
+
+    // Refresh the stored-session catalog so attachSession can read the new header.
+    try { await ctx.sessionPersistence.list() } catch { /* best effort */ }
+    for (const workspace of memberships) {
+      await workspace.attachSession(target)
+      attached.push(workspace)
+    }
+    if (archived) {
+      await registry.archiveSession(target)
+      targetArchived = true
+    }
+    // Archive and pin are mutually exclusive in the registry. Historical data
+    // that somehow carries both keeps the archive bit (the stronger state).
+    if (pinned && !archived) {
+      await registry.pinSession(target)
+      targetPinned = true
+    }
+
+    // Only now retire the original id: the replacement is attached and the
+    // original can be reattached if this tail fails.
+    if (archived) {
+      await registry.unarchiveSession(source)
+      sourceUnarchived = true
+    }
+    if (pinned) {
+      await registry.unpinSession(source)
+      sourceUnpinned = true
+    }
+    for (const workspace of memberships) {
+      await workspace.detachSession(source)
+      detached.push(workspace)
+    }
+    await rm(sourceDirectory, { recursive: true, force: true })
+  } catch (error) {
+    if (writer !== undefined) await writer.close().catch(() => {})
+    if (reader !== undefined) await reader.close().catch(() => {})
+    if (sourceUnarchived) await registry.archiveSession(source).catch(() => {})
+    if (sourceUnpinned) await registry.pinSession(source).catch(() => {})
+    for (const workspace of detached) {
+      await workspace.attachSession(source).catch(() => {})
+    }
+    await cleanupTarget()
+    throw error instanceof ActionError
+      ? error
+      : new ActionError('import-conflict-rekey-failed', 'Could not assign a new id to the existing session: ' + (error instanceof Error ? error.message : String(error)), 500)
+  }
+  return { id: target, title }
+}
+
+/**
+ * Undo a completed rekey after the replacement import failed.
+ * @param {import('@deepseek-ai/cordis').Context} ctx - Host context.
+ * @param {string} originalId - the id the existing session had.
+ * @param {string} rekeyedId - the id the existing session now has.
+ * @returns {Promise<boolean>} whether the original id was restored.
+ */
+async function rollbackSessionRekey(ctx, originalId, rekeyedId) {
+  const snapshot = await ctx.sessionPersistence.stat(originalId).catch(() => undefined)
+  if (snapshot?.location?.path !== undefined) return false
+  try {
+    await rekeySession(ctx, rekeyedId, originalId)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Detach and remove one freshly imported session (used when an import-to-trash
+ * request cannot actually reach the trash).
+ * @param {import('@deepseek-ai/cordis').Context} ctx - Host context.
+ * @param {string} id - imported session id.
+ * @returns {Promise<void>} resolution after best-effort cleanup.
+ */
+async function removeSessionEverywhere(ctx, id) {
+  const registry = ctx.workspaceRegistry
+  for (const workspace of registry.list()) {
+    if (Array.isArray(workspace.sessionIds) && workspace.sessionIds.includes(id)) {
+      await workspace.detachSession(id).catch(() => {})
+    }
+  }
+  if (Array.isArray(registry.archivedSessionIds) && registry.archivedSessionIds.includes(id)) {
+    await registry.unarchiveSession(id).catch(() => {})
+  }
+  if (Array.isArray(registry.pinnedSessionIds) && registry.pinnedSessionIds.includes(id)) {
+    await registry.unpinSession(id).catch(() => {})
+  }
+  await rm(join(PROJECTION_CACHE_DIR, id + '.json'), { force: true }).catch(() => {})
+  await removeImportedSession(ctx, id)
+}
+
+/**
  * Apply one inspected import.
  * @param {import('@deepseek-ai/cordis').Context} ctx - Host context.
+ * @param {string} trashRoot - absolute trash directory.
  * @param {Record<string, any>} body - apply request.
  * @returns {Promise<Record<string, any>>} import result.
  */
-async function applyImport(ctx, body) {
+async function applyImport(ctx, trashRoot, body) {
   const tokenEntry = requireImportToken(body.token)
   if (tokenEntry.manifest === undefined || tokenEntry.groups === undefined) {
     throw new ActionError('import-source-invalid', 'Inspect the package before importing it.', 400)
@@ -2859,6 +3157,7 @@ async function applyImport(ctx, body) {
   }
   const groups = new Map(tokenEntry.groups.map(group => [group.key, group]))
   const workspaces = new Map(ctx.workspaceRegistry.list().map(workspace => [String(workspace.id), workspace]))
+  const conflictResolutions = normalizeImportConflictResolutions(body.conflictResolutions)
   const plan = []
   const failed = []
   for (const selection of body.selections) {
@@ -2874,18 +3173,33 @@ async function applyImport(ctx, body) {
       const id = typeof rawId === 'string' ? rawId : ''
       const session = group.sessions.find(candidate => candidate.id === id)
       if (session === undefined) throw new ActionError('import-source-invalid', 'The import selection refers to an unknown session.', 400)
-      if (session.exists) {
+      // Re-check at apply time: the preview may be older than another import or
+      // a session created locally in the meantime.
+      const snapshot = await ctx.sessionPersistence.stat(id).catch(() => undefined)
+      const exists = snapshot?.location?.path !== undefined
+      const resolution = conflictResolutions.get(id)
+      if (exists && resolution === undefined) {
         failed.push({ id, code: 'import-session-exists', message: 'A session with this id already exists.' })
         continue
       }
       if (plan.some(item => item.session.id === id)) continue
-      plan.push({ session, workspace })
+      plan.push({ session, workspace, exists, resolution: exists ? resolution : undefined })
     }
   }
   const fileStats = { restored: 0, replaced: 0, backedUp: 0, skipped: 0, externalRestored: 0 }
   const attachmentStats = { restored: 0, reused: 0, remapped: 0 }
   const warnings = []
   const imported = []
+  const recordPresetWarnings = (outcome, session, resultId) => {
+    if (!Array.isArray(outcome?.droppedPermissionPresets) || outcome.droppedPermissionPresets.length === 0) return
+    warnings.push({
+      code: 'import-permission-preset-dropped',
+      sessionId: resultId,
+      message: 'Session "' + (session.title || session.id) + '" referenced permission preset(s) '
+        + outcome.droppedPermissionPresets.join(', ')
+        + ' that this DSH cannot restore; the imported log omits them so the session stays openable.',
+    })
+  }
   try {
     const attachmentFiles = []
     const seenAttachments = new Set()
@@ -2919,18 +3233,85 @@ async function applyImport(ctx, body) {
     for (const item of plan) {
       const sourceWorkspacePath = typeof item.session.workspace?.path === 'string' ? item.session.workspace.path : (typeof item.session.header?.cwd === 'string' ? item.session.header.cwd : '')
       const workspacePaths = sourceWorkspacePath !== '' && sourceWorkspacePath !== item.workspace.path ? [[sourceWorkspacePath, item.workspace.path]] : []
+      const externalPaths = externalBySession.get(item.session.id) || []
       try {
-        const outcome = await importOneSession(ctx, tokenEntry, item, workspacePaths, externalBySession.get(item.session.id) || [])
-        imported.push({ id: item.session.id, title: item.session.title, workspaceId: String(item.workspace.id) })
-        if (Array.isArray(outcome?.droppedPermissionPresets) && outcome.droppedPermissionPresets.length > 0) {
-          warnings.push({
-            code: 'import-permission-preset-dropped',
-            sessionId: item.session.id,
-            message: `Session "${item.session.title || item.session.id}" referenced permission preset(s) ${outcome.droppedPermissionPresets.join(', ')} that this DSH cannot restore; the imported log omits them so the session stays openable.`,
-          })
+        // Import into the trash under a fresh id; the local session stays put.
+        if (item.resolution === 'trash') {
+          const targetId = await allocateImportSessionId(ctx, trashRoot)
+          const outcome = await importOneSession(ctx, tokenEntry, { ...item, targetId }, workspacePaths, externalPaths)
+          try {
+            await trashSession(ctx, trashRoot, targetId, { title: item.session.title })
+          } catch (error) {
+            if (!(await pathExists(join(trashRoot, targetId, META_FILE)))) {
+              await removeSessionEverywhere(ctx, targetId)
+              await rm(join(trashRoot, targetId), { recursive: true, force: true }).catch(() => {})
+              throw new ActionError(
+                'import-trash-failed',
+                'The imported session could not be moved to the trash: ' + (error instanceof Error ? error.message : String(error)),
+                500,
+              )
+            }
+          }
+          imported.push({ id: targetId, title: item.session.title, workspaceId: null, conflict: 'trash', trashed: true })
+          recordPresetWarnings(outcome, item.session, targetId)
+          continue
         }
+
+        // Give the imported session the canonical id: replay the local session
+        // into a fresh generation first so the import target id is free.
+        if (item.resolution === 'new' || item.resolution === 'keep') {
+          const rekeyedId = await allocateImportSessionId(ctx, trashRoot)
+          const replaced = await rekeySession(ctx, item.session.id, rekeyedId)
+          let outcome
+          try {
+            outcome = await importOneSession(ctx, tokenEntry, item, workspacePaths, externalPaths)
+          } catch (error) {
+            const restored = await rollbackSessionRekey(ctx, item.session.id, rekeyedId)
+            const suffix = restored
+              ? ''
+              : ' The existing session was kept under the new id "' + rekeyedId + '".'
+            failed.push({
+              id: item.session.id,
+              code: error?.code || 'import-session-failed',
+              message: (error instanceof Error ? error.message : String(error)) + suffix,
+            })
+            continue
+          }
+          let oldTrashed = false
+          if (item.resolution === 'new') {
+            try {
+              await trashSession(ctx, trashRoot, rekeyedId, { title: replaced.title })
+              oldTrashed = true
+            } catch (error) {
+              if (await pathExists(join(trashRoot, rekeyedId, META_FILE))) {
+                oldTrashed = true
+              } else {
+                warnings.push({
+                  code: 'import-old-session-trash-failed',
+                  sessionId: rekeyedId,
+                  message: 'The imported session was created, but its previous local copy ("' + rekeyedId
+                    + '") could not be moved to the trash: ' + (error instanceof Error ? error.message : String(error)),
+                })
+              }
+            }
+          }
+          imported.push({
+            id: item.session.id,
+            title: item.session.title,
+            workspaceId: String(item.workspace.id),
+            conflict: item.resolution,
+            previousSessionId: rekeyedId,
+            ...(item.resolution === 'new' ? { oldTrashed } : {}),
+          })
+          recordPresetWarnings(outcome, item.session, item.session.id)
+          continue
+        }
+
+        const outcome = await importOneSession(ctx, tokenEntry, item, workspacePaths, externalPaths)
+        imported.push({ id: item.session.id, title: item.session.title, workspaceId: String(item.workspace.id) })
+        recordPresetWarnings(outcome, item.session, item.session.id)
       } catch (error) {
-        failed.push({ id: item.session.id, code: error.code || 'import-session-failed', message: error.message })
+        failed.push({ id: item.session.id, code: error?.code || 'import-session-failed', message: error instanceof Error ? error.message : String(error) })
       }
     }
   } finally {

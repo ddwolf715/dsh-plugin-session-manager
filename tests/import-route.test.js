@@ -5,11 +5,15 @@ import { createHash } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 const TEST_HOME = await mkdtemp(join(tmpdir(), 'sm-import-home-'))
 process.env.DSH_HOME = TEST_HOME
 const { apply, writeZipArchive } = await import('../index.js')
 after(() => rm(TEST_HOME, { recursive: true, force: true }))
+const PLUGIN_TRASH = fileURLToPath(new URL('../trash', import.meta.url))
+const createdTrashIds = new Set()
+after(() => Promise.all([...createdTrashIds].map(id => rm(join(PLUGIN_TRASH, id), { recursive: true, force: true }))))
 
 function sha256Hex(buffer) {
   return createHash('sha256').update(buffer).digest('hex')
@@ -86,7 +90,16 @@ async function writeFolderFixture(fixture, directory) {
 
 async function createFixtureServer(workspacePaths) {
   const sessionsRoot = await mkdtemp(join(TEST_HOME, 'sessions-'))
-  const state = { sessions: new Map(), existingIds: new Set(), attached: [], archived: [], pinned: [] }
+  const state = {
+    sessions: new Map(),
+    existingIds: new Set(),
+    attached: [],
+    archived: [],
+    pinned: [],
+    archivedIds: [],
+    pinnedIds: [],
+    failCreateOnce: null,
+  }
   const workspaces = workspacePaths.map((path, index) => ({
     id: `ws-target-${index + 1}`,
     title: `目标工作区${index + 1}`,
@@ -111,30 +124,64 @@ async function createFixtureServer(workspacePaths) {
       return name === 'permissionPresets' ? { names: ['workspace-write', 'danger-full-access', 'read-only'] } : undefined
     },
     webServer: { register(definition) { handler = definition.handler; return () => {} } },
+    waterfall() { return Promise.resolve([]) },
+    sessionQuery: {
+      async readTitleSnapshots(ids) {
+        return ids.map(id => ({ status: 'fulfilled', sessionId: id, value: {} }))
+      },
+    },
     workspaceRegistry: {
       list() { return workspaces },
       get(id) { return workspaces.find(workspace => workspace.id === id) },
-      archivedSessionIds: [],
-      pinnedSessionIds: [],
-      async archiveSession(id) { state.archived.push(id) },
-      async pinSession(id) { state.pinned.push(id) },
+      get archivedSessionIds() { return state.archivedIds },
+      get pinnedSessionIds() { return state.pinnedIds },
+      async archiveSession(id) {
+        state.archived.push(id)
+        if (!state.archivedIds.includes(id)) state.archivedIds.push(id)
+        state.pinnedIds = state.pinnedIds.filter(candidate => candidate !== id)
+      },
+      async unarchiveSession(id) {
+        state.archivedIds = state.archivedIds.filter(candidate => candidate !== id)
+      },
+      async pinSession(id) {
+        state.pinned.push(id)
+        if (!state.pinnedIds.includes(id)) state.pinnedIds.unshift(id)
+      },
+      async unpinSession(id) {
+        state.pinnedIds = state.pinnedIds.filter(candidate => candidate !== id)
+      },
     },
     sessionPersistence: {
       async stat(id) {
         if (state.existingIds.has(id)) {
           return { header: { id }, location: { path: join(sessionsRoot, id, 'session.log') }, sizeBytes: 0 }
         }
-        const directoryExists = await stat(join(sessionsRoot, id)).then(() => true, () => false)
-        if (!directoryExists) return undefined
+        const directory = join(sessionsRoot, id)
+        const directoryExists = await stat(directory).then(() => true, () => false)
+        if (!directoryExists) {
+          state.sessions.delete(id)
+          return undefined
+        }
         const record = state.sessions.get(id)
         if (record === undefined) return undefined
-        return { header: record.header, location: { path: join(sessionsRoot, id, 'session.log') }, sizeBytes: 0 }
+        return { header: record.header, location: { path: join(directory, 'session.log') }, sizeBytes: 0 }
       },
-      async create(header) {
+      async create(header, options) {
         const id = String(header.id)
+        if (state.failCreateOnce === id) {
+          state.failCreateOnce = null
+          throw new Error('injected create failure')
+        }
         const directory = join(sessionsRoot, id)
+        const directoryExists = await stat(directory).then(() => true, () => false)
+        if (directoryExists) throw new Error('session "' + id + '" already exists')
         await mkdir(directory, { recursive: true })
-        const record = { header, options: {}, events: [] }
+        const record = {
+          header,
+          options: options || {},
+          inheritedEventCount: Number(options?.inheritedEventCount) || 0,
+          events: [],
+        }
         state.sessions.set(id, record)
         return {
           async append(batch) { record.events.push(...batch) },
@@ -145,13 +192,24 @@ async function createFixtureServer(workspacePaths) {
       async open(id) {
         if (state.failOpen) throw new Error('format v4 log is invalid: tool/call mismatch')
         const record = state.sessions.get(id)
-        if (record === undefined) throw new Error(`session "${id}" not found`)
+        const directory = join(sessionsRoot, id)
+        const directoryExists = await stat(directory).then(() => true, () => false)
+        if (record === undefined || !directoryExists) throw new Error('session "' + id + '" not found')
         return {
           header: record.header,
-          inheritedEventCount: 0,
-          async read() { return { events: record.events } },
+          inheritedEventCount: record.inheritedEventCount,
+          async read(offset = 0, limit = 250) { return { events: record.events.slice(offset, offset + limit) } },
           async close() {},
         }
+      },
+      async list() {
+        const snapshots = []
+        for (const [id, record] of state.sessions) {
+          const directoryExists = await stat(join(sessionsRoot, id)).then(() => true, () => false)
+          if (!directoryExists) continue
+          snapshots.push({ header: record.header, location: { path: join(sessionsRoot, id, 'session.log') }, sizeBytes: 0 })
+        }
+        return snapshots
       },
     },
   }
@@ -183,6 +241,46 @@ async function createFixtureServer(workspacePaths) {
 async function makeWorkspace() {
   const path = await mkdtemp(join(TEST_HOME, 'workspace-'))
   return path
+}
+
+async function seedExistingSession(server, { id, title, cwd, events = [], archived = false, pinned = false }) {
+  const header = {
+    type: 'session',
+    version: 4,
+    id,
+    createdAt: 12345,
+    cwd,
+    isSeeded: false,
+    delegationDepth: 0,
+  }
+  await mkdir(join(server.sessionsRoot, id), { recursive: true })
+  server.state.sessions.set(id, { header, options: {}, inheritedEventCount: 0, events, title })
+  server.workspaces[0].sessionIds = [id, ...server.workspaces[0].sessionIds.filter(candidate => candidate !== id)]
+  if (archived) {
+    server.state.archivedIds.push(id)
+    server.state.archived.push(id)
+  }
+  if (pinned) {
+    server.state.pinnedIds.push(id)
+    server.state.pinned.push(id)
+  }
+  return header
+}
+
+function localEvents(text) {
+  return [{
+    type: 'assistant/message',
+    seq: 0,
+    time: 1,
+    data: { message: { role: 'assistant', content: [{ type: 'text', text }] } },
+  }]
+}
+
+async function readTrashEntry(id) {
+  createdTrashIds.add(id)
+  const directory = join(PLUGIN_TRASH, id)
+  const meta = JSON.parse(await readFile(join(directory, 'trash-meta.json'), 'utf8'))
+  return { directory, meta }
 }
 
 test('imports a ZIP package and rewrites references', async (t) => {
@@ -409,4 +507,150 @@ test('rejects a log that DSH cannot re-open and removes it', async (t) => {
   assert.equal(applied.data.failed[0].code, 'import-session-invalid')
   const sessionDirectory = await stat(join(fixtureServer.sessionsRoot, fixture.sessionId)).then(() => 'exists', () => 'missing')
   assert.equal(sessionDirectory, 'missing')
+})
+
+test('imports a duplicate as a new session while keeping both', async (t) => {
+  const fixture = buildFixture()
+  const zipBuffer = await buildZip(fixture)
+  const targetPath = await makeWorkspace()
+  const fixtureServer = await createFixtureServer([targetPath])
+  t.after(() => fixtureServer.close())
+  await seedExistingSession(fixtureServer, {
+    id: fixture.sessionId,
+    title: 'Local copy',
+    cwd: targetPath,
+    events: localEvents('local history'),
+  })
+  await mkdir(join(fixtureServer.sessionsRoot, fixture.sessionId, 'artifacts'), { recursive: true })
+  await writeFile(join(fixtureServer.sessionsRoot, fixture.sessionId, 'artifacts', 'old.txt'), 'old artifact')
+  const uploaded = await fixtureServer.upload(zipBuffer)
+  const inspected = await fixtureServer.postJson('/session-manager/import/inspect', { kind: 'zip', token: uploaded.data.token })
+  assert.equal(inspected.data.groups[0].sessions[0].exists, true)
+  const applied = await fixtureServer.postJson('/session-manager/import/apply', {
+    token: uploaded.data.token,
+    selections: [{ groupKey: inspected.data.groups[0].key, workspaceId: fixtureServer.workspaces[0].id, sessionIds: [fixture.sessionId] }],
+    conflictResolutions: { [fixture.sessionId]: 'keep' },
+  })
+  assert.equal(applied.status, 200)
+  assert.equal(applied.data.failed.length, 0)
+  assert.equal(applied.data.imported.length, 1)
+  const imported = applied.data.imported[0]
+  assert.equal(imported.id, fixture.sessionId)
+  assert.equal(imported.conflict, 'keep')
+  assert.match(imported.previousSessionId, /^session-/u)
+  assert.notEqual(imported.previousSessionId, fixture.sessionId)
+
+  const records = fixtureServer.state.sessions
+  assert.ok(records.has(fixture.sessionId))
+  assert.ok(records.has(imported.previousSessionId))
+  assert.equal(records.get(fixture.sessionId).events.length, 2)
+  assert.equal(records.get(imported.previousSessionId).events[0].data.message.content[0].text, 'local history')
+  assert.equal(records.get(imported.previousSessionId).header.id, imported.previousSessionId)
+  assert.equal(await readFile(join(fixtureServer.sessionsRoot, imported.previousSessionId, 'artifacts', 'old.txt'), 'utf8'), 'old artifact')
+  assert.deepEqual(fixtureServer.workspaces[0].sessionIds.slice(0, 2), [fixture.sessionId, imported.previousSessionId])
+})
+
+test('a new-session duplicate moves the local copy to the trash', async (t) => {
+  const fixture = buildFixture()
+  const zipBuffer = await buildZip(fixture)
+  const targetPath = await makeWorkspace()
+  const fixtureServer = await createFixtureServer([targetPath])
+  t.after(() => fixtureServer.close())
+  await seedExistingSession(fixtureServer, {
+    id: fixture.sessionId,
+    title: 'Local copy',
+    cwd: targetPath,
+    events: localEvents('local history'),
+  })
+  const uploaded = await fixtureServer.upload(zipBuffer)
+  const inspected = await fixtureServer.postJson('/session-manager/import/inspect', { kind: 'zip', token: uploaded.data.token })
+  const applied = await fixtureServer.postJson('/session-manager/import/apply', {
+    token: uploaded.data.token,
+    selections: [{ groupKey: inspected.data.groups[0].key, workspaceId: fixtureServer.workspaces[0].id, sessionIds: [fixture.sessionId] }],
+    conflictResolutions: { [fixture.sessionId]: 'new' },
+  })
+  assert.equal(applied.status, 200)
+  assert.equal(applied.data.failed.length, 0)
+  const imported = applied.data.imported[0]
+  assert.equal(imported.id, fixture.sessionId)
+  assert.equal(imported.conflict, 'new')
+  assert.equal(imported.oldTrashed, true)
+  assert.match(imported.previousSessionId, /^session-/u)
+
+  const trashEntry = await readTrashEntry(imported.previousSessionId)
+  assert.equal(trashEntry.meta.id, imported.previousSessionId)
+  const localDirectoryExists = await stat(join(fixtureServer.sessionsRoot, imported.previousSessionId)).then(() => true, () => false)
+  assert.equal(localDirectoryExists, false)
+  assert.equal(fixtureServer.workspaces[0].sessionIds.includes(imported.previousSessionId), false)
+  assert.equal(fixtureServer.state.sessions.get(fixture.sessionId).events.length, 2)
+})
+
+test('importing a duplicate to the trash keeps the local session and uses a fresh id', async (t) => {
+  const fixture = buildFixture()
+  const zipBuffer = await buildZip(fixture)
+  const targetPath = await makeWorkspace()
+  const fixtureServer = await createFixtureServer([targetPath])
+  t.after(() => fixtureServer.close())
+  await seedExistingSession(fixtureServer, {
+    id: fixture.sessionId,
+    title: 'Local copy',
+    cwd: targetPath,
+    events: localEvents('local history'),
+  })
+  const uploaded = await fixtureServer.upload(zipBuffer)
+  const inspected = await fixtureServer.postJson('/session-manager/import/inspect', { kind: 'zip', token: uploaded.data.token })
+  const applied = await fixtureServer.postJson('/session-manager/import/apply', {
+    token: uploaded.data.token,
+    selections: [{ groupKey: inspected.data.groups[0].key, workspaceId: fixtureServer.workspaces[0].id, sessionIds: [fixture.sessionId] }],
+    conflictResolutions: { [fixture.sessionId]: 'trash' },
+  })
+  assert.equal(applied.status, 200)
+  assert.equal(applied.data.failed.length, 0)
+  assert.equal(applied.data.imported.length, 1)
+  const imported = applied.data.imported[0]
+  assert.equal(imported.conflict, 'trash')
+  assert.equal(imported.trashed, true)
+  assert.equal(imported.workspaceId, null)
+  assert.match(imported.id, /^session-/u)
+  assert.notEqual(imported.id, fixture.sessionId)
+
+  const trashEntry = await readTrashEntry(imported.id)
+  assert.equal(trashEntry.meta.id, imported.id)
+  const localRecord = fixtureServer.state.sessions.get(fixture.sessionId)
+  assert.equal(localRecord.events[0].data.message.content[0].text, 'local history')
+  assert.equal(localRecord.header.id, fixture.sessionId)
+  assert.deepEqual(fixtureServer.workspaces[0].sessionIds, [fixture.sessionId])
+})
+
+test('restores the original id when the replacement import fails after a rekey', async (t) => {
+  const fixture = buildFixture()
+  const zipBuffer = await buildZip(fixture)
+  const targetPath = await makeWorkspace()
+  const fixtureServer = await createFixtureServer([targetPath])
+  t.after(() => fixtureServer.close())
+  await seedExistingSession(fixtureServer, {
+    id: fixture.sessionId,
+    title: 'Local copy',
+    cwd: targetPath,
+    events: localEvents('local history'),
+  })
+  const uploaded = await fixtureServer.upload(zipBuffer)
+  const inspected = await fixtureServer.postJson('/session-manager/import/inspect', { kind: 'zip', token: uploaded.data.token })
+  fixtureServer.state.failCreateOnce = fixture.sessionId
+  const applied = await fixtureServer.postJson('/session-manager/import/apply', {
+    token: uploaded.data.token,
+    selections: [{ groupKey: inspected.data.groups[0].key, workspaceId: fixtureServer.workspaces[0].id, sessionIds: [fixture.sessionId] }],
+    conflictResolutions: { [fixture.sessionId]: 'keep' },
+  })
+  assert.equal(applied.status, 200)
+  assert.equal(applied.data.imported.length, 0)
+  assert.equal(applied.data.failed.length, 1)
+  assert.equal(applied.data.failed[0].code, 'import-session-failed')
+  assert.doesNotMatch(applied.data.failed[0].message, /kept under the new id/u)
+
+  const record = fixtureServer.state.sessions.get(fixture.sessionId)
+  assert.ok(record !== undefined)
+  assert.equal(record.header.id, fixture.sessionId)
+  assert.equal(record.events[0].data.message.content[0].text, 'local history')
+  assert.deepEqual(fixtureServer.workspaces[0].sessionIds, [fixture.sessionId])
 })

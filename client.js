@@ -12,6 +12,7 @@ window.__ModuleLoader__.load({
     const h = React.createElement
 
     const NS = 'session-manager'
+    const IMPORT_CONFLICT_MODES = ['new', 'keep', 'trash']
     const DICTS = {
       zh: {
         title: '会话管理',
@@ -42,7 +43,7 @@ window.__ModuleLoader__.load({
         'import.passwordHint': '请输入导出时设置的密码。',
         'import.unlock': '解锁',
         'import.previewTitle': '选择要导入的会话',
-        'import.previewHint': '按原工作区分组；为每个工作区分组选择导入到当前 DSH 的哪个工作区。',
+        'import.previewHint': '按原工作区分组；为每个工作区分组选择导入到当前 DSH 的哪个工作区。与本地重复的会话可为每个会话选择处理方式。',
         'import.targetWorkspace': '目标工作区',
         'import.chooseDirectory': '选择本机目录…',
         'import.selectWorkspace': '选择工作区…',
@@ -62,6 +63,16 @@ window.__ModuleLoader__.load({
         'import.workspaceCreated': '已新建工作区「{name}」。',
         'import.done': '完成',
         'import.noSessions': '包里没有可导入的会话。',
+        'import.conflictLabel': '重复会话处理',
+        'import.conflict.new': '导入为新会话',
+        'import.conflict.new.hint': '旧会话会移入回收站。',
+        'import.conflict.keep': '保留两个会话',
+        'import.conflict.keep.hint': '旧会话会分配新的会话 ID，两个会话都会保留。',
+        'import.conflict.trash': '导入到回收站',
+        'import.conflict.trash.hint': '本地会话保持不变，新导入的会话会放入回收站。',
+        'import.resultConflictNew': '「{title}」：旧会话已分配新 ID {id} 并移入回收站。',
+        'import.resultConflictKeep': '「{title}」：旧会话已分配新 ID {id}。',
+        'import.resultConflictTrash': '「{title}」：新会话已放入回收站（ID {id}）。',
         'error.importSourceInvalid': '不是有效的导出包。',
         'error.importUnsupportedVersion': '该导出包不是当前格式，请用当前版本重新导出。',
         'error.importPasswordRequired': '该 ZIP 需要密码。',
@@ -71,6 +82,11 @@ window.__ModuleLoader__.load({
         'error.importTooLarge': '导入包超过大小限制。',
         'error.importEntryInvalid': '导入包内容不合法。',
         'error.importAttachFailed': '会话已写入，但挂载到目标工作区失败。',
+        'error.importConflictInvalid': '重复会话的处理方式无效。',
+        'error.importTrashFailed': '导入的会话无法移入回收站。',
+        'error.importSessionIdFailed': '无法为新会话生成 ID。',
+        'error.importRekeyFailed': '无法为旧会话分配新的会话 ID。',
+        'error.importSessionLive': '该会话当前已打开，请先关闭会话后再替换。',
         'action.detail': '详情',
         'action.revealWorkspace': '打开工作区文件夹',
         'action.revealSession': '打开会话文件所在文件夹',
@@ -194,7 +210,7 @@ window.__ModuleLoader__.load({
         'import.passwordHint': 'Enter the password used when exporting.',
         'import.unlock': 'Unlock',
         'import.previewTitle': 'Choose sessions to import',
-        'import.previewHint': 'Grouped by the original workspace. Choose the target workspace in the current DSH for each group.',
+        'import.previewHint': 'Grouped by the original workspace. Choose the target workspace in the current DSH for each group. Duplicate sessions can be handled individually.',
         'import.targetWorkspace': 'Target workspace',
         'import.chooseDirectory': 'Choose a local folder…',
         'import.selectWorkspace': 'Choose a workspace…',
@@ -214,6 +230,16 @@ window.__ModuleLoader__.load({
         'import.workspaceCreated': 'Created workspace "{name}".',
         'import.done': 'Done',
         'import.noSessions': 'The package has no sessions to import.',
+        'import.conflictLabel': 'Duplicate session handling',
+        'import.conflict.new': 'Import as a new session',
+        'import.conflict.new.hint': 'The existing session will be moved to the trash.',
+        'import.conflict.keep': 'Keep both sessions',
+        'import.conflict.keep.hint': 'The existing session will get a new session ID; both sessions are kept.',
+        'import.conflict.trash': 'Import to the trash',
+        'import.conflict.trash.hint': 'The local session stays unchanged; the imported session goes to the trash.',
+        'import.resultConflictNew': '"{title}": the existing session got new id {id} and was moved to the trash.',
+        'import.resultConflictKeep': '"{title}": the existing session got new id {id}.',
+        'import.resultConflictTrash': '"{title}": the imported session was placed in the trash (id {id}).',
         'error.importSourceInvalid': 'This is not a valid export package.',
         'error.importUnsupportedVersion': 'This export package is not the current format. Re-export it with the current version.',
         'error.importPasswordRequired': 'This ZIP needs a password.',
@@ -223,6 +249,11 @@ window.__ModuleLoader__.load({
         'error.importTooLarge': 'The import package exceeds the size limit.',
         'error.importEntryInvalid': 'The import package contains invalid entries.',
         'error.importAttachFailed': 'The session was written but could not be attached to the target workspace.',
+        'error.importConflictInvalid': 'The duplicate-session handling choice is invalid.',
+        'error.importTrashFailed': 'The imported session could not be moved to the trash.',
+        'error.importSessionIdFailed': 'Could not allocate an id for the new session.',
+        'error.importRekeyFailed': 'Could not assign a new session id to the existing session.',
+        'error.importSessionLive': 'This session is currently open. Close it before replacing it.',
         'action.detail': 'Info',
         'action.revealWorkspace': 'Open workspace folder',
         'action.revealSession': 'Show session file location',
@@ -344,6 +375,13 @@ window.__ModuleLoader__.load({
       'import-too-large': 'error.importTooLarge',
       'import-entry-invalid': 'error.importEntryInvalid',
       'import-attach-failed': 'error.importAttachFailed',
+      'import-session-active': 'error.sessionActive',
+      'import-conflict-invalid': 'error.importConflictInvalid',
+      'import-trash-failed': 'error.importTrashFailed',
+      'import-session-id-failed': 'error.importSessionIdFailed',
+      'import-conflict-rekey-failed': 'error.importRekeyFailed',
+      'import-session-live': 'error.importSessionLive',
+      'import-session-missing': 'error.sessionNotFound',
     }
 
     const CSS = `
@@ -885,11 +923,24 @@ window.__ModuleLoader__.load({
 .sm-import-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; }
 .sm-import-check { display: inline-flex; align-items: center; gap: 6px; color: var(--dsw-alias-label-secondary); font-size: 12px; cursor: pointer; }
 .sm-import-count { color: var(--dsw-alias-label-secondary); font-size: 11.5px; }
-.sm-import-sessions { display: flex; flex-direction: column; gap: 2px; max-height: 260px; overflow: auto; margin-top: 6px; }
-.sm-import-session { display: flex; align-items: center; gap: 8px; padding: 3px 2px; cursor: pointer; }
+.sm-import-sessions { display: flex; flex-direction: column; gap: 4px; max-height: 340px; overflow: auto; margin-top: 6px; }
+.sm-import-session { display: flex; flex-direction: column; gap: 4px; padding: 4px 2px; }
+.sm-import-session-main { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 .sm-import-session-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
 .sm-import-session-meta { flex: none; color: var(--dsw-alias-label-secondary); font-size: 11px; white-space: nowrap; }
 .sm-import-existing { flex: none; color: var(--dsw-alias-label-tertiary); font-size: 11px; }
+.sm-import-session--conflict { padding: 6px 8px; border-radius: 7px; background: var(--dsw-alias-bg-layer-2); border: 0.5px solid var(--dsw-alias-border-l1); }
+.sm-import-session--unselected .sm-import-conflict { opacity: 0.62; }
+.sm-import-conflict { display: flex; flex-direction: column; gap: 4px; padding-left: 23px; }
+.sm-import-conflict-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.sm-import-conflict-label { flex: none; color: var(--dsw-alias-label-secondary); font-size: 11.5px; }
+.sm-import-conflict-options { display: inline-flex; align-items: stretch; gap: 2px; padding: 2px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 7px; background: var(--dsw-alias-bg-layer-1); }
+.sm-import-conflict-option { appearance: none; margin: 0; padding: 2px 8px; border: 0; border-radius: 5px; background: transparent; color: var(--dsw-alias-label-secondary); font: inherit; font-size: 11px; line-height: 16px; white-space: nowrap; cursor: pointer; }
+.sm-import-conflict-option:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
+.sm-import-conflict-option:focus-visible { outline: 2px solid var(--sm-accent); outline-offset: 1px; }
+.sm-import-conflict-option--active { background: color-mix(in srgb, var(--sm-accent) 16%, transparent); color: var(--dsw-alias-label-primary); font-weight: 600; }
+.sm-import-conflict-option:disabled { opacity: 0.5; cursor: default; }
+.sm-import-conflict-hint { margin: 0; color: var(--dsw-alias-label-tertiary); font-size: 10.5px; line-height: 15px; }
 .sm-import-error { margin: 12px 2px 0; color: var(--sm-danger-text); font-size: 12px; line-height: 18px; overflow-wrap: anywhere; }
 .sm-import-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 16px; }
 .sm-import-footer-actions { display: flex; gap: 8px; }
@@ -1341,6 +1392,7 @@ window.__ModuleLoader__.load({
       const [importPassword, setImportPassword] = React.useState('')
       const [importMappings, setImportMappings] = React.useState({})
       const [importSelected, setImportSelected] = React.useState({})
+      const [importConflicts, setImportConflicts] = React.useState({})
       const [importResult, setImportResult] = React.useState(null)
       const [purgeOpen, setPurgeOpen] = React.useState(false)
       const [purgeText, setPurgeText] = React.useState('')
@@ -1671,6 +1723,7 @@ window.__ModuleLoader__.load({
         setImportPassword('')
         setImportMappings({})
         setImportSelected({})
+        setImportConflicts({})
         setImportResult(null)
       }
 
@@ -1729,6 +1782,16 @@ window.__ModuleLoader__.load({
         return selected
       }
 
+      function defaultImportConflicts(preview) {
+        const conflicts = {}
+        for (const group of preview?.groups || []) {
+          for (const session of Array.isArray(group.sessions) ? group.sessions : []) {
+            if (session.exists === true) conflicts[session.id] = 'keep'
+          }
+        }
+        return conflicts
+      }
+
       async function inspectImportSource(request, password) {
         setImportBusy(true)
         setImportError(null)
@@ -1751,6 +1814,7 @@ window.__ModuleLoader__.load({
           setImportPreview(preview)
           setImportMappings(defaultImportMappings(preview))
           setImportSelected(defaultImportSelected(preview))
+          setImportConflicts(defaultImportConflicts(preview))
           setImportStage('preview')
           if (request.kind === 'zip' && typeof request.token === 'string') setImportToken(request.token)
         } catch (failure) {
@@ -1854,12 +1918,19 @@ window.__ModuleLoader__.load({
         })
       }
 
+      function chooseImportConflict(groupKey, id, mode) {
+        if (importBusy) return
+        setImportConflicts(previous => ({ ...previous, [id]: mode }))
+        setImportSelected(previous => {
+          const current = Array.isArray(previous[groupKey]) ? previous[groupKey] : []
+          return current.includes(id) ? previous : { ...previous, [groupKey]: [...current, id] }
+        })
+      }
+
       function toggleImportGroup(groupKey, checked) {
         const group = importPreview?.groups.find(item => item.key === groupKey)
         if (group === undefined) return
-        const ids = (Array.isArray(group.sessions) ? group.sessions : [])
-          .filter(session => session.exists !== true)
-          .map(session => session.id)
+        const ids = (Array.isArray(group.sessions) ? group.sessions : []).map(session => session.id)
         setImportSelected(previous => ({ ...previous, [groupKey]: checked ? ids : [] }))
       }
 
@@ -1875,10 +1946,18 @@ window.__ModuleLoader__.load({
               workspaceId: importMappings[group.key] || '',
               sessionIds: importSelected[group.key],
             }))
+          const conflictResolutions = {}
+          for (const group of importPreview.groups) {
+            const chosen = new Set(importSelected[group.key] || [])
+            for (const session of Array.isArray(group.sessions) ? group.sessions : []) {
+              if (session.exists !== true || !chosen.has(session.id)) continue
+              conflictResolutions[session.id] = importConflicts[session.id] || 'keep'
+            }
+          }
           const result = await fetchJson('/session-manager/import/apply', {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ token: importPreview.token, selections }),
+            body: JSON.stringify({ token: importPreview.token, selections, conflictResolutions }),
           })
           setImportResult(result)
           setImportPreview(null)
@@ -2452,7 +2531,7 @@ window.__ModuleLoader__.load({
             h('p', { className: 'sm-modal-text' }, t('import.previewHint')),
             h('div', { className: 'sm-import-section' }, importPreviewGroups.map(group => {
               const selectedForGroup = importSelected[group.key] || []
-              const selectable = group.sessions.filter(session => session.exists !== true)
+              const selectable = group.sessions
               const allSelected = selectable.length > 0 && selectable.every(session => selectedForGroup.includes(session.id))
               return h('div', { className: 'sm-import-group', key: group.key },
                 h('div', { className: 'sm-import-group-head' },
@@ -2468,7 +2547,7 @@ window.__ModuleLoader__.load({
                       onChange: event => { const value = event.target.value; setImportMappings(previous => ({ ...previous, [group.key]: value })) },
                     },
                     h('option', { value: '' }, t('import.selectWorkspace')),
-                    (importPreview.current?.workspaces || []).map(workspace => h('option', { key: workspace.id, value: workspace.id }, `${workspace.title} — ${workspace.path}`))),
+                    (importPreview.current?.workspaces || []).map(workspace => h('option', { key: workspace.id, value: workspace.id }, workspace.title + ' — ' + workspace.path))),
                     h('button', { type: 'button', className: 'sm-btn', disabled: importBusy, onClick: () => { void chooseImportDirectory(group.key) } }, t('import.chooseDirectory')))),
                 h('div', { className: 'sm-import-actions' },
                   h('label', { className: 'sm-import-check' },
@@ -2481,17 +2560,44 @@ window.__ModuleLoader__.load({
                     }),
                     t('import.selectAll')),
                   h('span', { className: 'sm-import-count' }, t('import.selectedCount', { count: selectedForGroup.length }))),
-                h('div', { className: 'sm-import-sessions' }, group.sessions.map(session => h('label', { className: 'sm-import-session', key: session.id },
-                  h('input', {
-                    type: 'checkbox',
-                    className: 'sm-checkbox',
-                    checked: session.exists !== true && selectedForGroup.includes(session.id),
-                    disabled: importBusy || session.exists === true,
-                    onChange: event => { toggleImportSession(group.key, session.id, event.target.checked) },
-                  }),
-                  h('span', { className: 'sm-import-session-title', title: session.title || t('untitled') }, session.title || t('untitled')),
-                  h('span', { className: 'sm-import-session-meta' }, `${formatTime(session.createdAt)} · ${formatBytes(session.sizeBytes)} · ${session.eventCount}`),
-                  session.exists === true ? h('span', { className: 'sm-import-existing' }, t('import.existing')) : null))))
+                h('div', { className: 'sm-import-sessions' }, group.sessions.map(session => {
+                  const checked = selectedForGroup.includes(session.id)
+                  const conflictMode = session.exists === true ? (importConflicts[session.id] || 'keep') : null
+                  const mainRow = h('label', { className: 'sm-import-session-main', key: 'main' },
+                    h('input', {
+                      type: 'checkbox',
+                      className: 'sm-checkbox',
+                      checked,
+                      disabled: importBusy,
+                      onChange: event => { toggleImportSession(group.key, session.id, event.target.checked) },
+                    }),
+                    h('span', { className: 'sm-import-session-title', title: session.title || t('untitled') }, session.title || t('untitled')),
+                    h('span', { className: 'sm-import-session-meta' }, formatTime(session.createdAt) + ' · ' + formatBytes(session.sizeBytes) + ' · ' + session.eventCount),
+                    session.exists === true ? h('span', { className: 'sm-import-existing' }, t('import.existing')) : null)
+                  if (session.exists !== true) {
+                    return h('div', { className: 'sm-import-session', key: session.id }, mainRow)
+                  }
+                  return h('div', {
+                    className: 'sm-import-session sm-import-session--conflict' + (checked ? '' : ' sm-import-session--unselected'),
+                    key: session.id,
+                  },
+                    mainRow,
+                    h('div', { className: 'sm-import-conflict' },
+                      h('div', { className: 'sm-import-conflict-head' },
+                        h('span', { className: 'sm-import-conflict-label' }, t('import.conflictLabel')),
+                        h('div', { className: 'sm-import-conflict-options', role: 'group', 'aria-label': t('import.conflictLabel') },
+                          IMPORT_CONFLICT_MODES.map(mode => h('button', {
+                            key: mode,
+                            type: 'button',
+                            className: 'sm-import-conflict-option' + (conflictMode === mode ? ' sm-import-conflict-option--active' : ''),
+                            'aria-pressed': conflictMode === mode ? 'true' : 'false',
+                            title: t('import.conflict.' + mode),
+                            disabled: importBusy,
+                            onClick: () => { chooseImportConflict(group.key, session.id, mode) },
+                          }, t('import.conflict.' + mode))))),
+                      h('p', { className: 'sm-import-conflict-hint' }, t('import.conflict.' + conflictMode + '.hint'))))
+                }))
+              )
             })),
             importError !== null ? h('p', { className: 'sm-import-error', role: 'alert' }, importError) : null,
             importMissingTarget ? h('p', { className: 'sm-import-error' }, t('import.requiredHint')) : null,
@@ -2524,6 +2630,15 @@ window.__ModuleLoader__.load({
               importResult.files && importResult.files.externalRestored > 0
                 ? h('div', { className: 'sm-import-result-line' }, t('import.resultExternal', { count: importResult.files.externalRestored }))
                 : null,
+              ...(Array.isArray(importResult.imported) ? importResult.imported.filter(item => item?.conflict).slice(0, 10) : []).map(item => h('div', {
+                className: 'sm-import-result-line',
+                key: 'conflict:' + item.id,
+              }, t(item.conflict === 'trash'
+                ? 'import.resultConflictTrash'
+                : (item.conflict === 'new' && item.oldTrashed !== false ? 'import.resultConflictNew' : 'import.resultConflictKeep'), {
+                title: item.title || item.id,
+                id: item.conflict === 'trash' ? item.id : (item.previousSessionId || item.id),
+              }))),
               Array.isArray(importResult.warnings) && importResult.warnings.length > 0
                 ? h('div', { className: 'sm-import-warning' }, t('import.resultWarnings', { count: importResult.warnings.length }))
                 : null,
