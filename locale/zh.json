@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "会话管理",
-    "description": "以表格按工作区分组列出会话，支持移入回收站、还原和彻底删除。",
+    "description": "以表格按工作区分组列出会话，支持回收站、会话导出（含产物与 ZIP 加密）和会话导入（zip/文件夹）。",
     "detail": "docs/DETAIL.md"
   }
 }
