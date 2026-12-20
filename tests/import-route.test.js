@@ -5,15 +5,14 @@ import { createHash } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 
 const TEST_HOME = await mkdtemp(join(tmpdir(), 'sm-import-home-'))
 process.env.DSH_HOME = TEST_HOME
 const { apply, writeZipArchive, rewriteImportEvent } = await import('../index.js')
 after(() => rm(TEST_HOME, { recursive: true, force: true }))
-const PLUGIN_TRASH = fileURLToPath(new URL('../trash', import.meta.url))
+const TRASH_DIR = join(TEST_HOME, 'session-manager', 'trash')
 const createdTrashIds = new Set()
-after(() => Promise.all([...createdTrashIds].map(id => rm(join(PLUGIN_TRASH, id), { recursive: true, force: true }))))
+after(() => Promise.all([...createdTrashIds].map(id => rm(join(TRASH_DIR, id), { recursive: true, force: true }))))
 
 function sha256Hex(buffer) {
   return createHash('sha256').update(buffer).digest('hex')
@@ -278,7 +277,7 @@ function localEvents(text) {
 
 async function readTrashEntry(id) {
   createdTrashIds.add(id)
-  const directory = join(PLUGIN_TRASH, id)
+  const directory = join(TRASH_DIR, id)
   const meta = JSON.parse(await readFile(join(directory, 'trash-meta.json'), 'utf8'))
   return { directory, meta }
 }

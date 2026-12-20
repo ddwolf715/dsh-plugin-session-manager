@@ -3,7 +3,7 @@
  *
  * Owns the durable operations behind the sidebar panel:
  *  - list Sessions grouped by Workspace,
- *  - move one Session's whole storage directory into this bundle's `trash/`,
+ *  - move one Session's whole storage directory into `$DSH_HOME/session-manager/trash/`,
  *  - restore it to its original Workspace (or the default Workspace),
  *  - delete one trash entry permanently.
  *
@@ -24,8 +24,8 @@ import { crc32, createDeflateRaw, inflateRawSync } from 'node:zlib'
 import { fileURLToPath } from 'node:url'
 
 const PLUGIN_DIR = dirname(fileURLToPath(import.meta.url))
-const DEFAULT_TRASH_DIR = join(PLUGIN_DIR, 'trash')
 const DSH_HOME = process.env.DSH_HOME || join(homedir(), '.dsh')
+const DEFAULT_TRASH_DIR = join(DSH_HOME, 'session-manager', 'trash')
 const PROJECTION_CACHE_DIR = join(DSH_HOME, 'storages', 'session_projcache', 'sessions')
 const META_FILE = 'trash-meta.json'
 const CACHE_FILE = 'projection-cache.json'

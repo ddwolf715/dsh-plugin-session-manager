@@ -1,11 +1,24 @@
 {
-  "name": "@local/session-manager",
-  "version": "1.3.0",
-  "private": true,
+  "name": "@ddwolf715/dsh-plugin-session-manager",
+  "version": "1.3.1",
+  "private": false,
   "type": "module",
   "description": "Browse every workspace's sessions, move them to a trash area, restore or delete them, and export or import sessions as zip archives.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ddwolf715/dsh-plugin-session-manager.git"
+  },
+  "homepage": "https://github.com/ddwolf715/dsh-plugin-session-manager#readme",
+  "bugs": {
+    "url": "https://github.com/ddwolf715/dsh-plugin-session-manager/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
-    "test": "node --test \"tests/**/*.test.js\""
+    "test": "node --test \"tests/**/*.test.js\"",
+    "prepublishOnly": "npm test"
   },
   "exports": {
     ".": "./index.js",
@@ -21,8 +34,7 @@
     "docs",
     "resources",
     "icon.svg",
-    "README.md",
-    "trash"
+    "README.md"
   ],
   "dsh": {
     "bundle": {

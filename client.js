@@ -6,7 +6,7 @@
  * the trash. Mutations refresh DSH's own Session list so the sidebar follows.
  */
 window.__ModuleLoader__.load({
-  id: '@local/session-manager',
+  id: '@ddwolf715/dsh-plugin-session-manager',
   factory(require) {
     const React = require('react')
     const h = React.createElement
